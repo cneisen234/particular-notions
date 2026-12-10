@@ -1,4 +1,5 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
+import { SITE_URL } from "@/lib/site-url";
 import { Cormorant_Garamond, Quicksand, Nunito_Sans } from "next/font/google";
 import "./globals.css";
 import Navigation from "@/components/Navigation";
@@ -24,9 +25,21 @@ const nunito = Nunito_Sans({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(SITE_URL),
   title: "Megan’s Sourdough — Fresh Sourdough, Baked to Order",
   description:
     "Megan’s Sourdough bakes naturally leavened loaves, scones, and cookies by hand in small batches — made fresh to order for pickup or local delivery.",
+  applicationName: "Megan’s Sourdough",
+  appleWebApp: { title: "Megan’s Sourdough" },
+  openGraph: { siteName: "Megan’s Sourdough", type: "website" },
+  formatDetection: { email: false, address: false, telephone: false },
+};
+
+// The cream page color (globals.css), under the light header.
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  themeColor: "#f8f4eb",
 };
 
 export default async function RootLayout({ children }: LayoutProps<"/">) {

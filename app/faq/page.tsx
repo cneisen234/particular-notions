@@ -1,9 +1,15 @@
+import type { Metadata } from "next";
 import Link from 'next/link';
 import FaqList, { type Faq } from '@/components/FaqList';
 import { joinList } from '@/lib/fulfillment';
 import { formatCents } from '@/lib/money';
 import { getShopConfig } from '@/lib/shop';
 import type { ShopConfig } from '@/lib/shop-config';
+
+export const metadata: Metadata = {
+  title: "Frequently Asked Questions — Megan’s Sourdough",
+  description: "Answers about ordering, pickup and delivery from Megan’s Sourdough.",
+};
 
 // The wording lives here; the facts in it (pickup town, delivery towns, the
 // free-delivery amount) come from the shop's settings, so they never drift.

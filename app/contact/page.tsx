@@ -1,8 +1,14 @@
+import type { Metadata } from "next";
 import Link from 'next/link';
 import ContactForm from '@/components/ContactForm';
 import EmailAddress from '@/components/EmailAddress';
 import { joinList } from '@/lib/fulfillment';
 import { getShopConfig } from '@/lib/shop';
+
+export const metadata: Metadata = {
+  title: "Get in Touch — Megan’s Sourdough",
+  description: "Questions about an order, pickup, or delivery? Send Megan’s Sourdough a message.",
+};
 
 // The pickup and delivery towns come from the shop's settings on every visit.
 export const dynamic = 'force-dynamic';

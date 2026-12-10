@@ -2,8 +2,7 @@
 // reads them as Lena's knowledge. Checkout and the API are left out.
 
 import type { MetadataRoute } from "next";
-
-const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || "https://www.megans-sourdough.com").replace(/\/+$/, "");
+import { SITE_URL } from "@/lib/site-url";
 
 export default function sitemap(): MetadataRoute.Sitemap {
   return ["/", "/about", "/order", "/faq", "/contact"].map((path) => ({ url: `${SITE_URL}${path}` }));

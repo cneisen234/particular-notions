@@ -1,7 +1,13 @@
+import type { Metadata } from "next";
 import Image from 'next/image';
 import Link from 'next/link';
 import Zoom from '@/components/Zoom';
 import PhotoFrame from '@/components/PhotoFrame';
+
+export const metadata: Metadata = {
+  title: "Meet Megan — Megan’s Sourdough",
+  description: "Meet Megan, the baker behind Megan’s Sourdough: naturally leavened loaves and bakes, made by hand in small batches.",
+};
 
 export default function About() {
   return (
