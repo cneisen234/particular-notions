@@ -15,7 +15,8 @@ import { SITE_MODULE_VERSION } from "./version";
 export type SiteActionRequest = {
   /** The declared action's key (npm run site:actions). */
   action: string;
-  operation: "create" | "update" | "delete" | "status" | "ping";
+  /** ask: the person pressed its button on a record (never part of a save), e.g. "let the customer know the new day". */
+  operation: "create" | "update" | "delete" | "status" | "ping" | "ask";
   /** Schema-map feature, resource, and the business's table the record is in. */
   feature?: string;
   resource?: string;
@@ -27,12 +28,17 @@ export type SiteActionRequest = {
   /** Status change (status). */
   from?: string;
   to?: string;
+  /** ask, rescheduled: why it moved ("weather"), when Pilot Light knows. */
+  reason?: string | null;
   /** Who pressed it in Pilot Light. */
   actor: string;
 };
 
-/** `id`: the new record's id (a create the site made). `message`: shown to the owner. */
-export type SiteActionReply = { id?: string; message?: string } | void;
+/**
+ * `id`: the new record's id (a create the site made). `message`: shown to the owner. `url`: a page to send the person
+ * to next (https; e.g. Stripe's onboarding form for a member's Get paid), opened by Pilot Light after the action.
+ */
+export type SiteActionReply = { id?: string; message?: string; url?: string } | void;
 export type SiteActionHandler = (request: SiteActionRequest) => Promise<SiteActionReply>;
 
 /**
@@ -56,6 +62,11 @@ async function handle(request: Request, name: string, actions: Record<string, Si
   const url = new URL(request.url);
   const checked = verifyRequest(siteSecret(), { method: request.method, path: url.pathname + url.search, body, headers: request.headers });
   if (!checked.ok) return reply(401, { ok: false, error: "not signed by Pilot Light" });
+  // The ping also says which copy of the module this site runs (version.ts). It's
+  // answered before the replay record: a replayed ping changes nothing, and Pilot
+  // Light pings every 30 minutes, which would otherwise wake the site's database
+  // (billed by the hour it's awake) 48 times a day for nothing.
+  if (name === "ping") return reply(200, { ok: true, message: "connected", module: SITE_MODULE_VERSION });
   if (!(await acceptRequestId(checked.requestId, "to_site"))) return reply(409, { ok: false, error: "this request was already received" });
 
   let input: SiteActionRequest;
@@ -64,14 +75,12 @@ async function handle(request: Request, name: string, actions: Record<string, Si
   } catch {
     return reply(400, { ok: false, error: "the request isn't JSON" });
   }
-  // The ping also says which copy of the module this site runs (version.ts).
-  if (name === "ping") return reply(200, { ok: true, message: "connected", module: SITE_MODULE_VERSION });
 
   const handler = Object.hasOwn(actions, name) ? actions[name] : undefined;
   if (!handler) return reply(404, { ok: false, error: `the website doesn't handle "${name}"` });
   try {
     const result = (await handler(input)) ?? {};
-    return reply(200, { ok: true, ...(result.id ? { id: String(result.id) } : {}), ...(result.message ? { message: result.message } : {}) });
+    return reply(200, { ok: true, ...(result.id ? { id: String(result.id) } : {}), ...(result.message ? { message: result.message } : {}), ...(result.url ? { url: String(result.url) } : {}) });
   } catch (err) {
     if (err instanceof SiteActionRefused) return reply(422, { ok: false, error: err.message });
     console.error(`[pilot-light] Site action "${name}" failed:`, err);
