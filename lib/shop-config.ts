@@ -43,4 +43,6 @@ export type ShopConfig = {
   delivery: DeliveryArea;
   /** Which payment methods customers may choose. */
   payments: { card: boolean; cash: boolean };
+  /** What pre-slicing costs, for each loaf (integer cents). */
+  slicingFeeCents: number;
 };

@@ -12,10 +12,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { lineKey, useCart } from "./CartProvider";
+import SliceSwitch from "./SliceSwitch";
 import DatePicker, { type DayStatus } from "./DatePicker";
 import { formatCents } from "@/lib/money";
 import { computeOrder, normalizeCode, type CouponMatch } from "@/lib/pricing";
-import { cartUnits, shortOn } from "@/lib/inventory";
+import { cartUnits, packName, shortOn } from "@/lib/inventory";
 import {
   addDays,
   availableFulfillmentMethods,
@@ -128,7 +129,7 @@ function Field({
 }
 
 export default function CheckoutForm({ appId, locationId, squareEnv }: Props) {
-  const { shop, enriched, count, hydrated, clear } = useCart();
+  const { shop, enriched, count, hydrated, clear, setSliced } = useCart();
   const shopConfig = shop.config;
   const router = useRouter();
 
@@ -164,7 +165,7 @@ export default function CheckoutForm({ appId, locationId, squareEnv }: Props) {
   const isCard = payment === "card";
 
   const lines = useMemo(
-    () => enriched.map((i) => ({ productId: i.productId, pack: i.pack, qty: i.qty })),
+    () => enriched.map((i) => ({ productId: i.productId, pack: i.pack, sliced: i.sliced, qty: i.qty })),
     [enriched],
   );
   const couponCode = normalizeCode(couponInput);
@@ -665,11 +666,18 @@ export default function CheckoutForm({ appId, locationId, squareEnv }: Props) {
               )}
               <ul className="space-y-2 mb-4">
                 {enriched.map((i) => (
-                  <li key={lineKey(i.productId, i.pack)} className="flex justify-between text-sm">
-                    <span style={{ color: "var(--charcoal)" }}>
-                      {i.qty} × {i.name}
-                    </span>
-                    <span style={{ color: "var(--charcoal)" }}>{formatCents(i.lineTotalCents)}</span>
+                  <li key={lineKey(i.productId, i.pack, i.sliced)} className="text-sm">
+                    <div className="flex justify-between gap-3">
+                      <span style={{ color: "var(--charcoal)" }}>
+                        {i.qty} × {i.name}
+                      </span>
+                      <span style={{ color: "var(--charcoal)" }}>{formatCents(i.lineTotalCents)}</span>
+                    </div>
+                    {i.product.canSlice ? (
+                      <div className="mt-1.5 mb-1">
+                        <SliceSwitch on={i.sliced} feeCents={shop.config.slicingFeeCents} name={packName(i.product, i.pack)} onChange={(on) => setSliced(i.productId, i.pack, on)} />
+                      </div>
+                    ) : null}
                   </li>
                 ))}
               </ul>

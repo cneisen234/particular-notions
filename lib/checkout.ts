@@ -27,6 +27,7 @@ import {
 } from "@/lib/fulfillment";
 import { notifyNewOrder } from "@/lib/notifications";
 import { notifyChange } from "@/lib/pilot-light";
+import { formatCents } from "@/lib/money";
 
 export type Customer = { name: string; email: string; phone?: string; note?: string };
 export type DeliveryAddress = {
@@ -107,6 +108,11 @@ export function validateOrder(shop: Shop, input: CheckoutInput, left: Map<string
     if (!option || (line.pack != null && option.size === null)) {
       problems.push(`${product.name} isn't sold in that size.`);
       soldOut.push(product.id);
+      continue;
+    }
+    // Slicing that was switched off for the product since it went in the cart: never charged, never sliced unasked.
+    if (line.sliced === true && !product.canSlice) {
+      problems.push(`${product.name} can't be pre-sliced anymore. Please turn that off in your cart.`);
       continue;
     }
     used.set(product.id, (used.get(product.id) ?? 0) + option.limitUnits * line.qty);
@@ -252,6 +258,8 @@ export async function placeOrder(input: CheckoutInput): Promise<PlacedOrder> {
         qty: l.qty,
         packSize: l.pack,
         dailyLimitUsed: l.limitUnits,
+        sliced: l.sliced,
+        slicingCents: l.slicingCents,
         lineTotalCents: l.lineTotalCents,
       })),
     );
@@ -309,7 +317,8 @@ export async function placeOrder(input: CheckoutInput): Promise<PlacedOrder> {
     note: input.customer.note || undefined,
     address: input.method === "delivery" ? input.address : undefined,
     lines: saved.totals.lines.map((l) => ({
-      name: l.name,
+      // Pre-sliced: what slicing added, so the shop and the customer both see it.
+      name: l.slicingCents > 0 ? `${l.name} (includes ${formatCents(l.slicingCents)} slicing)` : l.name,
       qty: l.qty,
       lineTotalCents: l.lineTotalCents,
     })),

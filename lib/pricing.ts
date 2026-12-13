@@ -9,26 +9,39 @@
 //   • Coupon: a percentage or dollar amount off the products only (never the
 //     delivery fee), applied before the card surcharge. Free delivery still
 //     goes by the products' price before the coupon.
+//   • Pre-slicing (a product that offers it): the shop's slicing price for each
+//     loaf in the line, a 2-pack counting 2. Part of the line's total and the
+//     subtotal, like the bread itself.
 //   • No sales tax.
 
-import { asPackSize, getProduct, packName, packOption, type PackSize, type Shop } from "@/lib/inventory";
+import { asPackSize, getProduct, packName, packOption, piecesIn, type PackOption, type PackSize, type Product, type Shop } from "@/lib/inventory";
 import type { ShopConfig } from "@/lib/shop-config";
 import type { FulfillmentMethod, PaymentMethod } from "@/lib/fulfillment";
 
-/** `pack`: 6 or 12 for a bigger pack; omitted/null for the regular one. */
-export type CartLine = { productId: string; qty: number; pack?: PackSize | null };
+/** `pack`: 6 or 12 for a bigger pack; omitted/null for the regular one. `sliced`: pre-sliced (products that offer it). */
+export type CartLine = { productId: string; qty: number; pack?: PackSize | null; sliced?: boolean };
 
 export type PricedLine = {
   productId: string;
-  /** The product's name with its pack, e.g. "Sugar Sourdough Cookies (12-Pack)". */
+  /** The product's name with its pack, e.g. "Sugar Sourdough Cookies (12-Pack)", and ", pre-sliced" when it is. */
   name: string;
   pack: PackSize | null;
+  /** Pre-sliced at the customer's request. */
+  sliced: boolean;
   unitPriceCents: number;
   qty: number;
   /** How much of the product's daily limit the line takes. */
   limitUnits: number;
+  /** What slicing adds to the line (in lineTotalCents). */
+  slicingCents: number;
   lineTotalCents: number;
 };
+
+/** What pre-slicing a line costs: the shop's price for each loaf in it, or 0 when it isn't sliced or can't be. */
+export function slicingCentsFor(config: ShopConfig, product: Product, option: PackOption, qty: number, sliced: boolean | undefined): number {
+  if (!sliced || !product.canSlice) return 0;
+  return config.slicingFeeCents * piecesIn(product, option) * qty;
+}
 
 /** An active coupon, as checkout matched it (lib/coupons.ts). */
 export type CouponMatch = {
@@ -109,16 +122,20 @@ export function computeOrder(
     if (!option) continue;
     const qty = Math.floor(line.qty);
     if (!Number.isFinite(qty) || qty <= 0) continue;
-    const lineTotalCents = option.priceCents * qty;
+    const sliced = line.sliced === true && product.canSlice;
+    const slicingCents = slicingCentsFor(shop.config, product, option, qty, sliced);
+    const lineTotalCents = option.priceCents * qty + slicingCents;
     subtotalCents += lineTotalCents;
     itemCount += qty;
     priced.push({
       productId: product.id,
-      name: packName(product, pack),
+      name: packName(product, pack, sliced),
       pack,
+      sliced,
       unitPriceCents: option.priceCents,
       qty,
       limitUnits: option.limitUnits * qty,
+      slicingCents,
       lineTotalCents,
     });
   }

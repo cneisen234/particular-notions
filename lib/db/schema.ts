@@ -49,6 +49,8 @@ export const products = pgTable(
     fourPackPriceCents: integer("four_pack_price_cents"),
     sixPackPriceCents: integer("six_pack_price_cents"),
     twelvePackPriceCents: integer("twelve_pack_price_cents"),
+    // Customers can have it pre-sliced at checkout, for the shop's slicing price a loaf (Megan's request, 2026-12-08).
+    canSlice: boolean("can_slice").notNull().default(false),
     sortOrder: integer("sort_order").notNull().default(0),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -91,11 +93,14 @@ export const settings = pgTable(
     deliveryState: text("delivery_state").notNull().default(""),
     cardPayments: boolean("card_payments").notNull().default(true),
     cashPayments: boolean("cash_payments").notNull().default(true),
+    // What pre-slicing costs, for each loaf (Megan's request, 2026-12-08: $1).
+    slicingFeeCents: integer("slicing_fee_cents").notNull().default(100),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     check("settings_singleton", sql`${t.id} = 1`),
     check("settings_cutoff_hour", sql`${t.orderCutoffHour} between 0 and 23`),
+    check("settings_slicing_fee_nonnegative", sql`${t.slicingFeeCents} >= 0`),
   ],
 );
 
@@ -167,6 +172,9 @@ export const orderItems = pgTable(
     // How much of the product's daily limit the line took (qty × its share per
     // pack); null on lines from before packs, which took qty.
     dailyLimitUsed: integer("daily_limit_used"),
+    // Pre-sliced at the customer's request, and what slicing added to the line (included in its total).
+    sliced: boolean("sliced").notNull().default(false),
+    slicingCents: integer("slicing_cents").notNull().default(0),
     lineTotalCents: integer("line_total_cents").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },

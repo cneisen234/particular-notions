@@ -12,7 +12,7 @@ function FloatingCartButton() {
   return (
     <button
       onClick={openCart}
-      className="fixed z-50 bottom-6 right-6 flex items-center gap-2 px-5 py-3 rounded-full text-white font-semibold transition-all"
+      className="fixed z-30 bottom-6 right-6 flex items-center gap-2 px-5 py-3 rounded-full text-white font-semibold transition-all"
       style={{
         backgroundColor: "var(--sage-deep)",
         fontFamily: "var(--font-quicksand), sans-serif",
@@ -89,7 +89,7 @@ export default function Storefront() {
               Nothing is available to order right now — check back soon!
             </p>
           ) : (
-            groups.map(({ category, products }) => (
+            groups.map(({ category, products }, gi) => (
               <div key={category.id} className="mb-14">
                 <div className="mb-6">
                   <h2 className="text-3xl" style={{ color: "var(--charcoal)" }}>
@@ -102,8 +102,9 @@ export default function Storefront() {
                   )}
                 </div>
                 <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-                  {products.map((product) => (
-                    <ProductCard key={product.id} product={product} />
+                  {products.map((product, pi) => (
+                    // The first row's photos are on screen as the menu opens: loaded right away.
+                    <ProductCard key={product.id} product={product} eager={gi === 0 && pi < 3} />
                   ))}
                 </div>
               </div>

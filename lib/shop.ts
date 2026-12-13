@@ -35,6 +35,7 @@ export async function getShopConfig(r: Reader = db): Promise<ShopConfig> {
     pickup: { label: s.pickupLabel, addressLine: s.pickupAddressLine, city: s.pickupCity, state: s.pickupState, zip: s.pickupZip },
     delivery: { state: s.deliveryState, cities: towns.map((t) => t.city), zips: towns.map((t) => t.zip) },
     payments: { card: s.cardPayments, cash: s.cashPayments },
+    slicingFeeCents: s.slicingFeeCents,
   };
 }
 
@@ -104,6 +105,7 @@ export async function getShop(now: Date = new Date(), r: Reader = db): Promise<S
     fourPackPriceCents: p.fourPackPriceCents,
     sixPackPriceCents: p.sixPackPriceCents,
     twelvePackPriceCents: p.twelvePackPriceCents,
+    canSlice: p.canSlice,
   }));
   return {
     config,

@@ -1,12 +1,13 @@
 "use client";
 
+import Image from "next/image";
 import { useState } from "react";
 import { asPackSize, isOrderable, packName, packOptions, type PackSize, type Product } from "@/lib/inventory";
 import { formatCents } from "@/lib/money";
 import { useCart } from "./CartProvider";
 
 /** Product photo with a graceful sage placeholder if the image is missing. */
-function ProductImage({ product }: { product: Product }) {
+function ProductImage({ product, eager }: { product: Product; eager: boolean }) {
   const [failed, setFailed] = useState(false);
   const showPlaceholder = !product.imageUrl || failed;
 
@@ -36,29 +37,33 @@ function ProductImage({ product }: { product: Product }) {
           </svg>
         </div>
       ) : (
-        // Plain <img> (not next/image) keeps placeholders forgiving while photos
-        // are still being added (photos are managed in Pilot Light).
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={product.imageUrl ?? undefined}
+        // Resized for the card (owners upload full-size phone photos in Pilot Light); a broken one falls back to the loaf.
+        <Image
+          src={product.imageUrl!}
           alt={product.name}
-          className="absolute inset-0 w-full h-full object-contain p-3"
+          fill
+          sizes="(min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw"
+          className="object-contain p-3"
+          loading={eager ? "eager" : "lazy"}
           onError={() => setFailed(true)}
-          loading="lazy"
         />
       )}
     </div>
   );
 }
 
-export default function ProductCard({ product }: { product: Product }) {
+export default function ProductCard({ product, eager = false }: { product: Product; eager?: boolean }) {
   const { enriched, add, setQty, limitUsed } = useCart();
   const orderable = isOrderable(product);
   // Products with a pack price get a size dropdown; the rest sell as they are.
   const options = packOptions(product);
   const [pack, setPack] = useState<PackSize | null>(null);
   const option = options.find((o) => o.size === pack) ?? options[0];
-  const inCart = enriched.find((i) => i.productId === product.id && i.pack === option.size)?.qty ?? 0;
+  // The card counts this size whether pre-sliced or not (slicing is chosen in the cart); it adds them unsliced, and
+  // takes one off the unsliced line first.
+  const lines = enriched.filter((i) => i.productId === product.id && i.pack === option.size);
+  const inCart = lines.reduce((n, i) => n + i.qty, 0);
+  const takeFrom = lines.find((i) => !i.sliced) ?? lines[0];
   // Another of this size wouldn't fit in the most left on any one day.
   const atLimit = limitUsed(product.id) + option.limitUnits > product.remaining;
   const name = packName(product, option.size);
@@ -69,7 +74,7 @@ export default function ProductCard({ product }: { product: Product }) {
       style={{ border: "1px solid var(--border)", opacity: orderable ? 1 : 0.6 }}
     >
       <div className="relative">
-        <ProductImage product={product} />
+        <ProductImage product={product} eager={eager} />
         {!orderable && (
           <span
             className="absolute top-3 right-3 px-3 py-1 rounded-full text-xs font-semibold text-white"
@@ -123,7 +128,7 @@ export default function ProductCard({ product }: { product: Product }) {
             </span>
           ) : inCart === 0 ? (
             <button
-              onClick={() => add(product.id, option.size)}
+              onClick={() => add(product.id, option.size, false)}
               disabled={atLimit}
               className="btn-primary"
               style={{ padding: "0.55rem 1.4rem", fontSize: "0.95rem", opacity: atLimit ? 0.5 : 1, cursor: atLimit ? "not-allowed" : "pointer" }}
@@ -136,7 +141,7 @@ export default function ProductCard({ product }: { product: Product }) {
               style={{ border: "1px solid var(--border)", backgroundColor: "var(--cream)" }}
             >
               <button
-                onClick={() => setQty(product.id, option.size, inCart - 1)}
+                onClick={() => takeFrom && setQty(product.id, option.size, takeFrom.sliced, takeFrom.qty - 1)}
                 aria-label={`Remove one ${name}`}
                 className="w-8 h-8 rounded-full flex items-center justify-center text-lg leading-none transition-colors"
                 style={{ color: "var(--sage-deep)" }}
@@ -147,7 +152,7 @@ export default function ProductCard({ product }: { product: Product }) {
                 {inCart}
               </span>
               <button
-                onClick={() => add(product.id, option.size)}
+                onClick={() => add(product.id, option.size, false)}
                 disabled={atLimit}
                 aria-label={`Add one ${name}`}
                 className="w-8 h-8 rounded-full flex items-center justify-center text-lg leading-none transition-colors"

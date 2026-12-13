@@ -2,10 +2,12 @@
 
 import Link from "next/link";
 import { formatCents } from "@/lib/money";
+import { packName } from "@/lib/inventory";
 import { lineKey, useCart } from "./CartProvider";
+import SliceSwitch from "./SliceSwitch";
 
 export default function CartDrawer() {
-  const { shop, enriched, count, subtotalCents, setQty, remove, limitUsed, isOpen, closeCart } = useCart();
+  const { shop, enriched, count, subtotalCents, setQty, remove, setSliced, limitUsed, isOpen, closeCart } = useCart();
 
   return (
     <>
@@ -30,6 +32,7 @@ export default function CartDrawer() {
           boxShadow: "-8px 0 30px rgba(0,0,0,0.12)",
         }}
         role="dialog"
+        aria-modal={isOpen || undefined}
         aria-label="Your cart"
       >
         {/* Header */}
@@ -68,24 +71,30 @@ export default function CartDrawer() {
                 const atLimit = limitUsed(item.productId) + item.option.limitUnits > item.product.remaining;
                 return (
                   <li
-                    key={lineKey(item.productId, item.pack)}
+                    key={lineKey(item.productId, item.pack, item.sliced)}
                     className="flex gap-3 pb-4"
                     style={{ borderBottom: "1px solid var(--border)" }}
                   >
                     <div className="flex-1">
                       <p className="font-semibold" style={{ color: "var(--charcoal)" }}>
-                        {item.name}
+                        {packName(item.product, item.pack)}
                       </p>
                       <p className="text-sm mb-2" style={{ color: "var(--text-light)" }}>
                         {formatCents(item.option.priceCents)} each
+                        {item.slicingCents > 0 ? ` · slicing ${formatCents(item.slicingCents)}` : ""}
                       </p>
+                      {item.product.canSlice ? (
+                        <div className="mb-3">
+                          <SliceSwitch on={item.sliced} feeCents={shop.config.slicingFeeCents} name={packName(item.product, item.pack)} onChange={(on) => setSliced(item.productId, item.pack, on)} />
+                        </div>
+                      ) : null}
                       <div className="flex items-center gap-3">
                         <div
                           className="flex items-center gap-3 rounded-full px-2 py-1"
                           style={{ border: "1px solid var(--border)", backgroundColor: "var(--white)" }}
                         >
                           <button
-                            onClick={() => setQty(item.productId, item.pack, item.qty - 1)}
+                            onClick={() => setQty(item.productId, item.pack, item.sliced, item.qty - 1)}
                             aria-label={`Remove one ${item.name}`}
                             className="w-7 h-7 rounded-full flex items-center justify-center text-lg leading-none"
                             style={{ color: "var(--sage-deep)" }}
@@ -96,7 +105,7 @@ export default function CartDrawer() {
                             {item.qty}
                           </span>
                           <button
-                            onClick={() => setQty(item.productId, item.pack, item.qty + 1)}
+                            onClick={() => setQty(item.productId, item.pack, item.sliced, item.qty + 1)}
                             disabled={atLimit}
                             aria-label={`Add one ${item.name}`}
                             className="w-7 h-7 rounded-full flex items-center justify-center text-lg leading-none"
@@ -106,7 +115,7 @@ export default function CartDrawer() {
                           </button>
                         </div>
                         <button
-                          onClick={() => remove(item.productId, item.pack)}
+                          onClick={() => remove(item.productId, item.pack, item.sliced)}
                           className="text-sm underline"
                           style={{ color: "var(--text-light)" }}
                         >

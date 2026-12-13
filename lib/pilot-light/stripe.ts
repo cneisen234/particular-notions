@@ -116,23 +116,73 @@ export const getMemberAccount = (secretKey: string, accountId: string) => stripe
  */
 export async function chargeOnMemberAccount(
   secretKey: string,
-  input: { account: string; amountCents: number; currency?: string; description: string; receiptEmail: string | null; metadata: Record<string, string>; idempotencyKey: string },
-): Promise<{ id: string; clientSecret: string }> {
+  input: {
+    account: string;
+    amountCents: number;
+    currency?: string;
+    description: string;
+    receiptEmail: string | null;
+    metadata: Record<string, string>;
+    idempotencyKey: string;
+    /** The customer on the member's account (saveCustomer) the payment is for: needed to save the card, or to use a saved one. */
+    customer?: string;
+    /** The customer chose to save the card they pay with, for later payments made without them there (autopay). */
+    saveCard?: boolean;
+    /**
+     * A saved card, charged now: by the customer on their invoice (one tap; their bank may still ask them to confirm,
+     * status "requires_action"), or with `offSession` without them there (autopay, the member's "Charge card on file").
+     */
+    paymentMethod?: string;
+    offSession?: boolean;
+  },
+): Promise<{ id: string; clientSecret: string; status: string }> {
   if (!Number.isInteger(input.amountCents) || input.amountCents < 50) throw new StripeCallError("The amount is too small to pay by card.", 400, "amount_too_small");
-  const pi = await stripe<{ id: string; client_secret: string }>(
+  const charging = Boolean(input.paymentMethod);
+  const pi = await stripe<{ id: string; client_secret: string; status: string }>(
     secretKey,
     "/payment_intents",
     {
       amount: input.amountCents,
       currency: input.currency ?? "usd",
-      automatic_payment_methods: { enabled: true },
+      // A saved card is named; otherwise Stripe's Payment Element offers what the account takes.
+      ...(input.paymentMethod ? { payment_method: input.paymentMethod, payment_method_types: { 0: "card" } } : { automatic_payment_methods: { enabled: true } }),
+      customer: input.customer,
+      setup_future_usage: input.saveCard ? "off_session" : undefined,
+      // A saved card is charged at once (a decline comes back as an error); off-session when the customer isn't there.
+      confirm: charging ? true : undefined,
+      off_session: charging && input.offSession ? true : undefined,
       description: input.description.slice(0, 1000),
       receipt_email: input.receiptEmail ?? undefined,
       metadata: input.metadata,
     },
     { account: input.account, idempotencyKey: input.idempotencyKey },
   );
-  return { id: pi.id, clientSecret: pi.client_secret };
+  return { id: pi.id, clientSecret: pi.client_secret, status: pi.status };
+}
+
+/**
+ * A member's customer as a Stripe customer on the member's own account (lawn-care-app/plan.md Step 13b), so a card
+ * they choose to save is kept there. `key`: the site's own id for them, so a double press makes ONE customer.
+ */
+export async function saveCustomer(secretKey: string, input: { account: string; name: string | null; email: string | null; metadata: Record<string, string>; key: string }): Promise<string> {
+  const c = await stripe<{ id: string }>(
+    secretKey,
+    "/customers",
+    { name: input.name ?? undefined, email: input.email ?? undefined, metadata: input.metadata },
+    { account: input.account, idempotencyKey: `customer-${input.key}` },
+  );
+  return c.id;
+}
+
+/** A saved card, as Stripe has it: what to show ("Visa ending 4242", its expiry). Never the card number. */
+export type SavedCard = { id: string; card?: { brand?: string; last4?: string; exp_month?: number; exp_year?: number } };
+
+export const getSavedCard = (secretKey: string, account: string, paymentMethod: string) =>
+  stripe<SavedCard>(secretKey, `/payment_methods/${encodeURIComponent(paymentMethod)}`, {}, { account, method: "GET" });
+
+/** Removes a saved card from its customer on the member's account: it can't be charged again. */
+export async function removeSavedCard(secretKey: string, account: string, paymentMethod: string): Promise<void> {
+  await stripe(secretKey, `/payment_methods/${encodeURIComponent(paymentMethod)}/detach`, {}, { account });
 }
 
 // ---- A SaaS product's subscriptions (Step 21) ----

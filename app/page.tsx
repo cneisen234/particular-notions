@@ -37,7 +37,7 @@ export default async function Home() {
             className="text-lg fade-in stagger-2 max-w-2xl mx-auto"
             style={{ color: 'var(--text-light)' }}
           >
-            Naturally leavened loaves and sourdough bakes,<br /> made by
+            Naturally leavened loaves and sourdough bakes,<br className="hidden md:inline" /> made by
             hand in small batches and baked fresh for your table.
           </p>
         </div>

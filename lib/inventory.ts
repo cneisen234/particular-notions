@@ -47,6 +47,8 @@ export type Product = {
   fourPackPriceCents: number | null;
   sixPackPriceCents: number | null;
   twelvePackPriceCents: number | null;
+  /** Customers can have it pre-sliced, for the shop's slicing price a loaf. */
+  canSlice: boolean;
 };
 
 /** Everything the storefront and checkout need, loaded fresh for each request. */
@@ -144,6 +146,11 @@ export function packOptions(p: Product): PackOption[] {
   return options;
 }
 
+/** How many loaves (or pieces) one of this option holds: a 2-pack is 2, the regular one its pack size (else 1). */
+export function piecesIn(p: Product, option: PackOption): number {
+  return option.size ?? p.packSize ?? 1;
+}
+
 /** The option for a pack size, or undefined if the product isn't sold that way. */
 export function packOption(p: Product, size: PackSize | null): PackOption | undefined {
   return packOptions(p).find((o) => o.size === size);
@@ -154,11 +161,12 @@ export function packOption(p: Product, size: PackSize | null): PackOption | unde
  * pack; for a bigger pack, its "(2-Pack)" ending becomes "(12-Pack)", or
  * "(12-Pack)" is added when the name has none.
  */
-export function packName(p: Product, size: PackSize | null): string {
-  if (size === null) return p.name;
+export function packName(p: Product, size: PackSize | null, sliced = false): string {
+  const slicing = sliced ? ", pre-sliced" : "";
+  if (size === null) return `${p.name}${slicing}`;
   const label = `(${size}-Pack)`;
   const named = /\s*\(\d+[- ]?pack\)\s*$/i;
-  return named.test(p.name) ? p.name.replace(named, ` ${label}`) : `${p.name} ${label}`;
+  return `${named.test(p.name) ? p.name.replace(named, ` ${label}`) : `${p.name} ${label}`}${slicing}`;
 }
 
 /**
