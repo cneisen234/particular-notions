@@ -51,11 +51,11 @@ export default async function FAQ() {
   const config = await getShopConfig();
 
   return (
-    <main className="min-h-screen">
+    <main id="main-content" tabIndex={-1} className="min-h-screen">
       {/* Hero */}
       <section className="py-16 px-4">
         <div className="container mx-auto max-w-4xl text-center flex flex-col items-center">
-          <h1 className="text-5xl mb-5" style={{ color: 'var(--sage-deep)' }}>Frequently Asked Questions</h1>
+          <h1 className="text-5xl mb-5" style={{ color: 'var(--sage-ink)' }}>Frequently Asked Questions</h1>
           <div className="divider-sparkle" />
         </div>
       </section>
@@ -70,7 +70,7 @@ export default async function FAQ() {
       {/* Still curious */}
       <section className="section-padding">
         <div className="container mx-auto max-w-2xl text-center flex flex-col items-center">
-          <h2 className="text-4xl mb-5" style={{ color: 'var(--sage-deep)' }}>Still curious?</h2>
+          <h2 className="text-4xl mb-5" style={{ color: 'var(--sage-ink)' }}>Still curious?</h2>
           <p className="text-lg mb-8" style={{ color: 'var(--text-light)' }}>
             If your question isn&apos;t here, just ask — I am always happy to help.
           </p>

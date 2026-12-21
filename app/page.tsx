@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic';
 export default async function Home() {
   const config = await getShopConfig();
   return (
-    <main className="min-h-screen">
+    <main id="main-content" tabIndex={-1} className="min-h-screen">
       {/* Hero */}
       <section
         className="relative py-20 px-4"
@@ -23,16 +23,18 @@ export default async function Home() {
                 height={340}
                 className="max-w-sm"
                 style={{ width: '100%', height: 'auto' }}
-                priority
+                loading="eager"
               />
             </div>
           </div>
-          <p
+          {/* The page's one h1 (the logo above is a picture). Styled exactly as
+              the tagline was: the heading defaults' letter-spacing is undone. */}
+          <h1
             className="text-xl md:text-2xl mb-3 fade-in stagger-1 font-brand"
-            style={{ color: 'var(--sage-deep)', fontWeight: 500 }}
+            style={{ color: 'var(--sage-text)', fontWeight: 500, letterSpacing: 'normal' }}
           >
             Fresh sourdough, baked to order.
-          </p>
+          </h1>
           <p
             className="text-lg fade-in stagger-2 max-w-2xl mx-auto"
             style={{ color: 'var(--text-light)' }}
@@ -51,7 +53,7 @@ export default async function Home() {
             style={{ border: '1px solid var(--border)' }}
           >
             <span className="eyebrow mb-3">Fresh from the kitchen</span>
-            <h2 className="text-4xl mb-5" style={{ color: 'var(--sage-deep)' }}>
+            <h2 className="text-4xl mb-5" style={{ color: 'var(--sage-ink)' }}>
               Now taking orders
             </h2>
             <div className="divider-sparkle mb-6" />

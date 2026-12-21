@@ -26,6 +26,7 @@ export default function FaqList({ faqs }: { faqs: Faq[] }) {
             <button
               onClick={() => toggle(index)}
               aria-expanded={open}
+              aria-controls={`faq-answer-${index}`}
               className="w-full px-6 py-5 text-left flex justify-between items-center cursor-pointer"
             >
               <span className="font-brand font-semibold text-lg pr-8" style={{ color: 'var(--charcoal)' }}>
@@ -37,11 +38,19 @@ export default function FaqList({ faqs }: { faqs: Faq[] }) {
                 fill="none"
                 stroke="currentColor"
                 viewBox="0 0 24 24"
+                aria-hidden="true"
               >
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
               </svg>
             </button>
-            <div className="overflow-hidden transition-all duration-300" style={{ maxHeight: open ? '500px' : '0' }}>
+            {/* Closed answers are inert, so screen readers skip them too (they
+                were only squeezed to zero height). */}
+            <div
+              id={`faq-answer-${index}`}
+              inert={!open || undefined}
+              className="overflow-hidden transition-all duration-300"
+              style={{ maxHeight: open ? '500px' : '0' }}
+            >
               <p className="px-6 pb-5 leading-relaxed" style={{ color: 'var(--text-light)' }}>{faq.answer}</p>
             </div>
           </div>

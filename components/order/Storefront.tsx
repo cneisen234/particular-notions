@@ -14,18 +14,21 @@ function FloatingCartButton() {
       onClick={openCart}
       className="fixed z-30 bottom-6 right-6 flex items-center gap-2 px-5 py-3 rounded-full text-white font-semibold transition-all"
       style={{
-        backgroundColor: "var(--sage-deep)",
+        // --sage-ink: white on it reads 4.7:1 (on --sage-deep it was 3.7:1)
+        backgroundColor: "var(--sage-ink)",
         fontFamily: "var(--font-quicksand), sans-serif",
         boxShadow: "0 8px 22px rgba(111, 140, 120, 0.4)",
       }}
-      aria-label="Open cart"
+      // Starts with the visible word, and keeps the count (the old "Open cart" hid it)
+      aria-label={hydrated && count > 0 ? `Cart, ${count} ${count === 1 ? "item" : "items"}` : "Cart"}
     >
       <span aria-hidden>🧺</span>
       Cart
       {hydrated && count > 0 && (
         <span
           className="ml-1 min-w-6 h-6 px-2 rounded-full flex items-center justify-center text-sm"
-          style={{ backgroundColor: "var(--gold)", color: "white" }}
+          // charcoal on the logo gold: 5.0:1 (white was 2.2:1)
+          style={{ backgroundColor: "var(--gold)", color: "var(--charcoal)" }}
         >
           {count}
         </span>
@@ -48,9 +51,9 @@ export default function Storefront() {
 
   if (!shopConfig.acceptingOrders) {
     return (
-      <main className="min-h-screen section-padding">
+      <main id="main-content" tabIndex={-1} className="min-h-screen section-padding">
         <div className="container mx-auto max-w-2xl text-center">
-          <h1 className="text-4xl mb-4" style={{ color: "var(--sage-deep)" }}>
+          <h1 className="text-4xl mb-4" style={{ color: "var(--sage-ink)" }}>
             Ordering is paused
           </h1>
           <div className="divider-sparkle mx-auto mb-6" />
@@ -63,12 +66,12 @@ export default function Storefront() {
   }
 
   return (
-    <main className="min-h-screen">
+    <main id="main-content" tabIndex={-1} className="min-h-screen">
       {/* Hero */}
       <section className="py-14 px-4">
         <div className="container mx-auto max-w-4xl text-center flex flex-col items-center">
           <p className="eyebrow mb-3">Fresh sourdough, baked to order</p>
-          <h1 className="text-5xl mb-4" style={{ color: "var(--sage-deep)" }}>
+          <h1 className="text-5xl mb-4" style={{ color: "var(--sage-ink)" }}>
             Order Online
           </h1>
           <div className="divider-sparkle mb-6" />

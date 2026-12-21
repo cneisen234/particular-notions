@@ -3,7 +3,8 @@
 import Link from 'next/link';
 import Image from 'next/image';
 import { usePathname } from 'next/navigation';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
+import { useDialog } from './use-dialog';
 
 export type NavLink = { href: string; label: string };
 
@@ -23,13 +24,11 @@ export default function Navigation({ links }: { links: NavLink[] }) {
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
-  // Lock body scroll while the full-screen menu is open
-  useEffect(() => {
-    document.body.style.overflow = isOpen ? 'hidden' : '';
-    return () => {
-      document.body.style.overflow = '';
-    };
-  }, [isOpen]);
+  // Phone menu: focus moves in, Tab stays inside, Escape closes, focus returns
+  // to the hamburger, and the page behind doesn't scroll.
+  const overlayRef = useRef<HTMLDivElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  useDialog(isOpen, () => setIsOpen(false), overlayRef, toggleRef);
 
   return (
     <>
@@ -48,12 +47,12 @@ export default function Navigation({ links }: { links: NavLink[] }) {
             <Link href="/" className="flex items-center gap-3" onClick={() => setIsOpen(false)}>
               <Image
                 src="/logo-megans-sourdough.jpg"
-                alt="Megan’s Sourdough"
+                alt="" /* the name is written right beside it */
                 width={52}
                 height={52}
                 className="rounded-full object-cover"
                 style={{ width: 52, height: 52, boxShadow: '0 1px 6px rgba(0,0,0,0.08)' }}
-                priority
+                loading="eager"
               />
               <span
                 className="text-2xl leading-none"
@@ -71,8 +70,9 @@ export default function Navigation({ links }: { links: NavLink[] }) {
                   <li key={l.href}>
                     <Link
                       href={l.href}
+                      aria-current={active ? 'page' : undefined}
                       className="relative px-4 py-2 transition-colors hover:opacity-70"
-                      style={{ color: active ? 'var(--gold-deep)' : 'var(--charcoal)' }}
+                      style={{ color: active ? 'var(--gold-ink)' : 'var(--charcoal)' }}
                     >
                       {l.label}
                       <span
@@ -92,6 +92,8 @@ export default function Navigation({ links }: { links: NavLink[] }) {
               onClick={() => setIsOpen(!isOpen)}
               aria-label={isOpen ? 'Close menu' : 'Open menu'}
               aria-expanded={isOpen}
+              aria-controls="phone-menu"
+              ref={toggleRef}
             >
               <div className="relative w-5 h-4 flex flex-col justify-between">
                 <span
@@ -118,9 +120,16 @@ export default function Navigation({ links }: { links: NavLink[] }) {
         </div>
       </nav>
 
-      {/* Full-screen mobile overlay */}
+      {/* Full-screen mobile overlay (inert while closed, so its links aren't
+          invisible Tab stops) */}
       <div
-        className={`md:hidden fixed inset-0 z-40 transition-all duration-300 ${
+        id="phone-menu"
+        ref={overlayRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Menu"
+        inert={!isOpen || undefined}
+        className={`nav-overlay md:hidden fixed inset-0 z-40 transition-all duration-300 ${
           isOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
         }`}
         style={{ backgroundColor: 'var(--sage-deep)' }}
@@ -142,12 +151,13 @@ export default function Navigation({ links }: { links: NavLink[] }) {
                 const active = pathname === l.href;
                 return (
                   <li key={l.href} className={isOpen ? 'fade-in-up' : ''} style={{ animationDelay: `${idx * 60}ms` }}>
-                    <Link href={l.href} onClick={() => setIsOpen(false)} className="group flex items-baseline py-2.5">
+                    <Link href={l.href} onClick={() => setIsOpen(false)} aria-current={active ? 'page' : undefined} className="group flex items-baseline py-2.5">
                       <span
                         className="text-5xl transition-colors"
                         style={{
                           fontFamily: 'var(--font-cormorant), serif',
-                          color: active ? 'var(--gold-soft)' : 'var(--cream)',
+                          // a paler gold than --gold-soft: 3.1:1 on the sage (large text)
+                          color: active ? '#f5ecd4' : 'var(--cream)',
                           fontStyle: active ? 'italic' : 'normal',
                         }}
                       >
@@ -166,7 +176,7 @@ export default function Navigation({ links }: { links: NavLink[] }) {
               href="/order"
               onClick={() => setIsOpen(false)}
               className="flex items-center justify-center w-full px-6 py-4 rounded-full font-semibold text-lg transition-all"
-              style={{ backgroundColor: 'var(--cream)', color: 'var(--sage-deep)', fontFamily: 'var(--font-quicksand), sans-serif' }}
+              style={{ backgroundColor: 'var(--cream)', color: 'var(--sage-text)', fontFamily: 'var(--font-quicksand), sans-serif' }}
             >
               Order Online
             </Link>

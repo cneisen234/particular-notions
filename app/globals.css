@@ -11,8 +11,14 @@
   --cream: #f8f4eb;         /* warm cream background */
   --white: #ffffff;
   --charcoal: #403a32;      /* warm charcoal text */
-  --text-light: #7c7367;    /* muted body text */
-  --border: #e8e0d1;
+  --text-light: #6e665a;    /* muted body text (4.5:1 even on the darkest bakery-pattern specks) */
+  --border: #e8e0d1;        /* hairlines + dividers (decorative) */
+  --field-border: #9a9083;  /* form field + choice outlines: 3:1 on white, so the field reads as a field */
+
+  /* Text-only shades of the logo's sage + gold, for small text on cream, the
+     bakery pattern and white (AA 4.5:1). The brand fills stay as they are. */
+  --sage-text: #536d5b;
+  --gold-ink: #8a6a35;
 
   /* Semantic tokens */
   --color-primary: var(--sage-deep);
@@ -21,11 +27,10 @@
   --color-surface: var(--white);
   --color-text: var(--charcoal);
 
-  /* A touch deeper than --sage-deep and --text-light, so Pilot Light's text on
-     them reads 4.5:1 (white on --sage-deep is 3.7:1; --sage-ink is the buttons'
-     own hover color). */
+  /* A touch deeper than --sage-deep, so white on it reads 4.7:1 (white on
+     --sage-deep is 3.7:1): the sage buttons' fill. Also large sage headings. */
   --sage-ink: #5f7a67;
-  --text-muted: #736b5f;
+  --text-muted: #6e665a;
 
   /* Kindling site conventions: theme (docs/site-conventions.md, in Pilot Light) */
   --background: var(--cream);
@@ -98,7 +103,7 @@ h1, h2, h3, h4, h5, h6 {
   letter-spacing: 0.22em;
   font-size: 0.78rem;
   font-weight: 600;
-  color: var(--sage-deep);
+  color: var(--sage-text);
 }
 
 .section-padding {
@@ -112,8 +117,10 @@ h1, h2, h3, h4, h5, h6 {
 }
 
 /* Buttons */
+/* Sage fill is --sage-ink (white 4.7:1): dark text can't reach 4.5:1 on this
+   mid sage, so the fill takes the buttons' former hover shade instead. */
 .btn-primary {
-  background-color: var(--sage-deep);
+  background-color: var(--sage-ink);
   color: white;
   padding: 0.9rem 2.25rem;
   border-radius: 9999px;
@@ -125,14 +132,16 @@ h1, h2, h3, h4, h5, h6 {
   box-shadow: 0 2px 10px rgba(111, 140, 120, 0.25);
 }
 .btn-primary:hover {
-  background-color: #5f7a67;
+  background-color: var(--sage-text);
   transform: translateY(-2px);
   box-shadow: 0 8px 18px rgba(111, 140, 120, 0.35);
 }
 
+/* Charcoal on the logo gold reads 5.0:1 (white was 2.2:1). The hover keeps the
+   gold: charcoal on --gold-deep would drop under 4.5:1. */
 .btn-gold {
   background-color: var(--gold);
-  color: white;
+  color: var(--charcoal);
   padding: 0.9rem 2.25rem;
   border-radius: 9999px;
   font-family: var(--font-quicksand), sans-serif;
@@ -143,7 +152,6 @@ h1, h2, h3, h4, h5, h6 {
   box-shadow: 0 2px 10px rgba(203, 169, 106, 0.3);
 }
 .btn-gold:hover {
-  background-color: var(--gold-deep);
   transform: translateY(-2px);
   box-shadow: 0 8px 18px rgba(203, 169, 106, 0.4);
 }
@@ -155,6 +163,54 @@ button:not(:disabled),
 [role="switch"]:not(:disabled) {
   cursor: pointer;
 }
+
+/* ---- Keyboard focus (WCAG 2.4.7): the date picker's sage ring on EVERY
+   focusable element, form fields included (they had focus:outline-none with
+   nothing in its place). Sage-ink holds 3:1+ on white, cream and the bakery
+   pattern; the sage phone menu and the dark photo zoom flip it to cream. ---- */
+a[href]:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+summary:focus-visible,
+[tabindex]:not([tabindex="-1"]):focus-visible {
+  outline: 2px solid var(--sage-ink);
+  outline-offset: 2px;
+}
+.nav-overlay a:focus-visible,
+.nav-overlay button:focus-visible,
+.lightbox-in button:focus-visible {
+  outline-color: var(--cream);
+}
+
+/* Skip link: the first focusable element, hidden until focused (WCAG 2.4.1) */
+.skip-link {
+  position: fixed;
+  left: 1rem;
+  top: 0;
+  z-index: 80;
+  transform: translateY(-130%);
+  padding: 0.7rem 1.3rem;
+  border-radius: 0 0 14px 14px;
+  font-family: var(--font-quicksand), sans-serif;
+  font-weight: 600;
+  color: var(--white);
+  background-color: var(--sage-ink);
+  box-shadow: var(--shadow-button);
+  transition: transform 0.2s ease;
+}
+.skip-link:focus { transform: translateY(0); }
+main:focus { outline: none; } /* no box when the skip link lands focus on <main> */
+
+/* Google's floating reCAPTCHA badge covers the corner of the page (and the
+   Cart button); hidden, with Google's required notice shown beside each form. */
+.grecaptcha-badge { visibility: hidden; }
+
+/* A zoomable photo sits in a rounded, overflow-hidden frame that would clip its
+   own ring, so the ring is drawn on the frame around it instead. */
+.zoom-trigger:focus-visible { outline: none; }
+:has(> .zoom-trigger:focus-visible) { outline: 2px solid var(--sage-ink); outline-offset: 2px; }
 
 /* Checkout date picker (components/order/DatePicker.tsx). Bookable days are a
    soft sage chip (charcoal on it reads 9.9:1; sage text on it would be 4.3:1),
@@ -228,7 +284,8 @@ button:not(:disabled),
   height: 1.5rem;
   border-radius: 9999px;
   background-color: var(--sage-soft);
-  box-shadow: inset 0 0 0 1px var(--border);
+  /* sage outline so the off switch reads as a switch (3.7:1 on white) */
+  box-shadow: inset 0 0 0 1px var(--sage-deep);
   transition: background-color 0.2s ease;
 }
 .switch-track::after {
@@ -304,3 +361,17 @@ button:not(:disabled),
 .stagger-1 { animation-delay: 0.12s; }
 .stagger-2 { animation-delay: 0.24s; }
 .stagger-3 { animation-delay: 0.36s; }
+
+/* Visitors who turn motion off get none: entrances, the menu, the cart slide,
+   button lifts and the FAQ all land in place instantly. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

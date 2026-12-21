@@ -1,13 +1,24 @@
 "use client";
 
 import Link from "next/link";
+import { useRef } from "react";
 import { formatCents } from "@/lib/money";
 import { packName } from "@/lib/inventory";
 import { lineKey, useCart } from "./CartProvider";
 import SliceSwitch from "./SliceSwitch";
+import { useDialog } from "../use-dialog";
 
 export default function CartDrawer() {
   const { shop, enriched, count, subtotalCents, setQty, remove, setSliced, limitUsed, isOpen, closeCart } = useCart();
+
+  // Focus moves in, Tab stays inside, Escape closes, focus returns to the Cart
+  // button, and the page behind doesn't scroll. Closed, the panel is inert.
+  const panelRef = useRef<HTMLElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  useDialog(isOpen, closeCart, panelRef);
+  // When a line disappears (Remove, or − to zero) its buttons go with it: keep
+  // focus in the cart by landing it on the heading.
+  const focusHeading = () => requestAnimationFrame(() => headingRef.current?.focus());
 
   return (
     <>
@@ -25,6 +36,8 @@ export default function CartDrawer() {
 
       {/* Panel */}
       <aside
+        ref={panelRef}
+        inert={!isOpen || undefined}
         className="fixed top-0 right-0 z-[70] h-full w-full max-w-md flex flex-col transition-transform duration-300"
         style={{
           backgroundColor: "var(--cream)",
@@ -40,9 +53,12 @@ export default function CartDrawer() {
           className="flex items-center justify-between px-6 py-5"
           style={{ borderBottom: "1px solid var(--border)" }}
         >
-          <h2 className="text-2xl" style={{ color: "var(--charcoal)" }}>
+          <h2 ref={headingRef} tabIndex={-1} className="text-2xl outline-none" style={{ color: "var(--charcoal)" }}>
             Your Order{count > 0 ? ` (${count})` : ""}
           </h2>
+          <p className="sr-only" aria-live="polite">
+            {count === 0 ? "Your cart is empty" : `${count} ${count === 1 ? "item" : "items"} in your cart`}
+          </p>
           <button
             onClick={closeCart}
             aria-label="Close cart"
@@ -94,7 +110,10 @@ export default function CartDrawer() {
                           style={{ border: "1px solid var(--border)", backgroundColor: "var(--white)" }}
                         >
                           <button
-                            onClick={() => setQty(item.productId, item.pack, item.sliced, item.qty - 1)}
+                            onClick={() => {
+                              if (item.qty === 1) focusHeading();
+                              setQty(item.productId, item.pack, item.sliced, item.qty - 1);
+                            }}
                             aria-label={`Remove one ${item.name}`}
                             className="w-7 h-7 rounded-full flex items-center justify-center text-lg leading-none"
                             style={{ color: "var(--sage-deep)" }}
@@ -115,7 +134,10 @@ export default function CartDrawer() {
                           </button>
                         </div>
                         <button
-                          onClick={() => remove(item.productId, item.pack, item.sliced)}
+                          onClick={() => {
+                            focusHeading();
+                            remove(item.productId, item.pack, item.sliced);
+                          }}
                           className="text-sm underline"
                           style={{ color: "var(--text-light)" }}
                         >
@@ -123,7 +145,7 @@ export default function CartDrawer() {
                         </button>
                       </div>
                     </div>
-                    <div className="font-semibold" style={{ color: "var(--sage-deep)" }}>
+                    <div className="font-semibold" style={{ color: "var(--sage-text)" }}>
                       {formatCents(item.lineTotalCents)}
                     </div>
                   </li>
@@ -144,7 +166,7 @@ export default function CartDrawer() {
             </div>
             {/* Free delivery, right at the cart (Megan's request, 2026-10-23): the same words checkout uses. */}
             {shop.config.freeDeliveryThresholdCents > 0 ? (
-              <p className="text-sm font-semibold mb-1" style={{ color: "var(--sage-deep)" }}>
+              <p className="text-sm font-semibold mb-1" style={{ color: "var(--sage-text)" }}>
                 {subtotalCents >= shop.config.freeDeliveryThresholdCents
                   ? "🎉 You've qualified for free delivery!"
                   : `Add ${formatCents(shop.config.freeDeliveryThresholdCents - subtotalCents)} more for free delivery (orders ${formatCents(shop.config.freeDeliveryThresholdCents)}+).`}

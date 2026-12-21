@@ -1,8 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Image from 'next/image';
+import { useDialog } from './use-dialog';
 
 type Props = {
   src: string;
@@ -32,45 +33,28 @@ type Props = {
 export default function Zoom({ src, alt, className = '', style, children }: Props) {
   const [open, setOpen] = useState(false);
   const close = useCallback(() => setOpen(false), []);
-
-  useEffect(() => {
-    if (!open) return;
-    // Preserve whatever the scroll-lock was (e.g. the nav menu) and restore it,
-    // rather than blindly clearing it, so the two never stomp each other.
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      document.body.style.overflow = previousOverflow;
-    };
-  }, [open]);
+  // Focus moves to the Close button, Tab stays inside, Escape closes, focus
+  // returns to the photo, and the page behind doesn't scroll (the hook keeps
+  // whatever scroll-lock was already set and restores it).
+  const overlayRef = useRef<HTMLDivElement>(null);
+  useDialog(open, close, overlayRef);
 
   return (
     <>
-      <div
-        role="button"
-        tabIndex={0}
+      <button
+        type="button"
         aria-label={`View larger: ${alt}`}
-        className={`cursor-zoom-in ${className}`}
+        className={`zoom-trigger w-full text-left cursor-zoom-in ${className}`}
         style={style}
         onClick={() => setOpen(true)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            setOpen(true);
-          }
-        }}
       >
         {children}
-      </div>
+      </button>
 
       {open &&
         createPortal(
           <div
+            ref={overlayRef}
             // h-screen is a fallback; the inline 100dvh wins where supported.
             className="fixed left-0 right-0 top-0 z-[100] h-screen flex items-center justify-center cursor-zoom-out lightbox-in"
             // NOTE: intentionally no backdrop-filter. On Android Chrome a
@@ -101,7 +85,7 @@ export default function Zoom({ src, alt, className = '', style, children }: Prop
                 color: '#fff',
               }}
             >
-              <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
               </svg>
             </button>
@@ -120,7 +104,7 @@ export default function Zoom({ src, alt, className = '', style, children }: Prop
               className="w-auto h-auto max-w-full max-h-[85vh] object-contain rounded-lg cursor-default"
               style={{ maxWidth: 'min(100%, 1024px)', maxHeight: '85dvh' }}
               sizes="(max-width: 1024px) 100vw, 1024px"
-              priority
+              loading="eager"
             />
           </div>,
           document.body,

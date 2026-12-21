@@ -1,7 +1,7 @@
 'use client';
 
 import Script from 'next/script';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { CONTACT_TOPICS } from '@/lib/contact';
 
 /*
@@ -17,8 +17,10 @@ type Grecaptcha = {
   execute: (siteKey: string, opts: { action: string }) => Promise<string>;
 };
 
-const inputBase = 'w-full rounded-lg px-3 py-2.5 text-base bg-white focus:outline-none';
-const inputStyle = { border: '1px solid var(--border)', color: 'var(--charcoal)' } as const;
+// The site-wide sage focus ring shows on these (globals.css); the border is
+// --field-border so each field reads as a field (3:1 on white).
+const inputBase = 'w-full rounded-lg px-3 py-2.5 text-base bg-white';
+const inputStyle = { border: '1px solid var(--field-border)', color: 'var(--charcoal)' } as const;
 
 function Label({ children }: { children: React.ReactNode }) {
   return (
@@ -39,6 +41,12 @@ function getRecaptchaToken(): Promise<string> {
 export default function ContactForm() {
   const [status, setStatus] = useState<'idle' | 'submitting' | 'success' | 'error'>('idle');
   const [error, setError] = useState('');
+  // The thank-you replaces the form: take focus to its heading so keyboard and
+  // screen-reader visitors land on it instead of the top of the page.
+  const sentRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (status === 'success') sentRef.current?.focus();
+  }, [status]);
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -86,7 +94,7 @@ export default function ContactForm() {
             <path d="M20 6L9 17l-5-5" />
           </svg>
         </div>
-        <h3 className="mt-5 text-3xl" style={{ color: 'var(--charcoal)' }}>Message sent!</h3>
+        <h3 ref={sentRef} tabIndex={-1} className="mt-5 text-3xl outline-none" style={{ color: 'var(--charcoal)' }}>Message sent!</h3>
         <p className="mt-3 text-lg" style={{ color: 'var(--text-light)' }}>
           Thanks for reaching out — I&apos;ll get back to you as soon as I can.
         </p>

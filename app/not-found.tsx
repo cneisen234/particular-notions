@@ -5,7 +5,7 @@ import Link from "next/link";
 // little sourdough loaf, keeping it on-brand for Megan's Sourdough.
 export default function NotFound() {
   return (
-    <main className="flex-1 flex items-center justify-center px-4 py-20">
+    <main id="main-content" tabIndex={-1} className="flex-1 flex items-center justify-center px-4 py-20">
       <div
         className="relative max-w-lg w-full text-center bg-white rounded-2xl shadow-sm px-8 py-12 md:px-12 md:py-16"
         style={{ border: "1px solid var(--border)" }}
@@ -27,7 +27,7 @@ export default function NotFound() {
 
         <h1 className="mt-4 text-3xl md:text-4xl" style={{ color: "var(--charcoal)" }}>
           This page didn&rsquo;t{" "}
-          <span className="italic" style={{ color: "var(--gold-deep)" }}>
+          <span className="italic" style={{ color: "var(--gold-ink)" }}>
             rise
           </span>
           .

@@ -16,11 +16,11 @@ export const dynamic = 'force-dynamic';
 export default async function Contact() {
   const config = await getShopConfig();
   return (
-    <main className="min-h-screen">
+    <main id="main-content" tabIndex={-1} className="min-h-screen">
       {/* Hero */}
       <section className="py-16 px-4">
         <div className="container mx-auto max-w-4xl text-center flex flex-col items-center">
-          <h1 className="text-5xl mb-5" style={{ color: 'var(--sage-deep)' }}>Get in Touch</h1>
+          <h1 className="text-5xl mb-5" style={{ color: 'var(--sage-ink)' }}>Get in Touch</h1>
           <div className="divider-sparkle mb-6" />
           <p className="text-lg max-w-2xl" style={{ color: 'var(--text-light)' }}>
             Questions about an order, pickup, or delivery — I read every
@@ -48,7 +48,7 @@ export default async function Contact() {
           {/* Email */}
           <div className="bg-white rounded-2xl shadow-sm p-8 flex flex-col" style={{ border: '1px solid var(--border)' }}>
             <div className="w-14 h-14 rounded-full flex items-center justify-center mb-5" style={{ backgroundColor: 'var(--sage-deep)' }}>
-              <svg className="w-7 h-7 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <svg className="w-7 h-7 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
               </svg>
             </div>
@@ -65,7 +65,7 @@ export default async function Contact() {
           {/* In person */}
           <div className="bg-white rounded-2xl shadow-sm p-8 flex flex-col" style={{ border: '1px solid var(--border)' }}>
             <div className="w-14 h-14 rounded-full flex items-center justify-center mb-5" style={{ backgroundColor: 'var(--gold)' }}>
-              <svg className="w-7 h-7 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <svg className="w-7 h-7 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 8h14M5 8a2 2 0 110-4h14a2 2 0 110 4M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8m-9 4h4" />
               </svg>
             </div>

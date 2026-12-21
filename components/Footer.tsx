@@ -9,12 +9,12 @@ export default function Footer({ columns }: { columns: SiteFooterColumn[] }) {
         <div className="grid grid-cols-1 md:grid-cols-[repeat(auto-fit,minmax(12rem,1fr))] gap-8 mb-8">
           {/* Brand */}
           <div>
-            <h3
+            <p
               className="text-2xl mb-3"
               style={{ fontFamily: 'var(--font-cormorant), serif', color: 'var(--sage-deep)' }}
             >
               Megan&rsquo;s <span style={{ color: 'var(--gold-deep)' }}>Sourdough</span>
-            </h3>
+            </p>
             <p className="text-sm leading-relaxed" style={{ color: 'var(--text-light)' }}>
               Naturally leavened loaves and sourdough bakes — each one
               made by hand and baked fresh to order.
@@ -24,9 +24,9 @@ export default function Footer({ columns }: { columns: SiteFooterColumn[] }) {
           {/* The header's links (the site module's footer columns) */}
           {columns.map((c) => (
             <div key={c.title}>
-              <h4 className="font-brand font-semibold mb-4" style={{ color: 'var(--charcoal)' }}>
+              <h2 className="font-brand font-semibold mb-4" style={{ color: 'var(--charcoal)' }}>
                 {c.title}
-              </h4>
+              </h2>
               <ul className="space-y-2 text-sm">
                 {c.links.map((l) => (
                   <li key={l.href}>
@@ -41,9 +41,9 @@ export default function Footer({ columns }: { columns: SiteFooterColumn[] }) {
 
           {/* Contact */}
           <div>
-            <h4 className="font-brand font-semibold mb-4" style={{ color: 'var(--charcoal)' }}>
+            <h2 className="font-brand font-semibold mb-4" style={{ color: 'var(--charcoal)' }}>
               Get in Touch
-            </h4>
+            </h2>
             <div className="space-y-3 text-sm" style={{ color: 'var(--text-light)' }}>
               <p>
                 Questions about an order? Reach out any time:
@@ -67,7 +67,7 @@ export default function Footer({ columns }: { columns: SiteFooterColumn[] }) {
               target="_blank"
               rel="noopener noreferrer"
               className="transition-colors hover:underline"
-              style={{ color: 'var(--sage-deep)' }}
+              style={{ color: 'var(--sage-text)' }}
             >
               Kindling Digital
             </a>

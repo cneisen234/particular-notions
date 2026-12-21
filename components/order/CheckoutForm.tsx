@@ -42,7 +42,7 @@ type SquareCard = {
   attach: (selector: string) => Promise<void>;
   tokenize: () => Promise<TokenizeResult>;
 };
-type SquarePayments = { card: () => Promise<SquareCard> };
+type SquarePayments = { card: (options?: { style?: Record<string, Record<string, string>> }) => Promise<SquareCard> };
 type SquareSdk = { payments: (appId: string, locationId: string) => SquarePayments };
 declare global {
   interface Window {
@@ -81,8 +81,21 @@ type Placed = {
   scheduleLabel: string;
 };
 
-const inputBase = "w-full rounded-lg px-3 py-2.5 text-base bg-white focus:outline-none";
-const inputStyle = { border: "1px solid var(--border)", color: "var(--charcoal)" } as const;
+// The site-wide sage focus ring shows on these (globals.css); the border is
+// --field-border so each field reads as a field (3:1 on white).
+const inputBase = "w-full rounded-lg px-3 py-2.5 text-base bg-white";
+const inputStyle = { border: "1px solid var(--field-border)", color: "var(--charcoal)" } as const;
+
+/** A pickup/delivery or card/cash choice: the chosen one has a heavier sage-ink ring (not only a color change). */
+function choiceStyle(chosen: boolean): React.CSSProperties {
+  return {
+    fontFamily: "var(--font-quicksand), sans-serif",
+    border: `2px solid ${chosen ? "var(--sage-ink)" : "var(--field-border)"}`,
+    boxShadow: chosen ? "inset 0 0 0 1px var(--sage-ink)" : "none",
+    backgroundColor: chosen ? "rgba(156, 181, 163, 0.14)" : "var(--white)",
+    color: "var(--charcoal)",
+  };
+}
 
 /** "Thursday" for a YYYY-MM-DD day. */
 function weekdayOf(day: string): string {
@@ -121,7 +134,8 @@ function Field({
     <label className="block">
       <span className="block text-sm font-semibold mb-1" style={{ color: "var(--charcoal)" }}>
         {label}
-        {required && <span style={{ color: "var(--gold-deep)" }}> *</span>}
+        {/* The input carries aria-required; the star is for sighted visitors only */}
+        {required && <span aria-hidden="true" style={{ color: "var(--gold-ink)" }}> *</span>}
       </span>
       {children}
     </label>
@@ -241,26 +255,41 @@ export default function CheckoutForm({ appId, locationId, squareEnv }: Props) {
     return r.ok ? null : r.reason;
   }, [shopConfig, isDelivery, line1, city, zip]);
 
+  // Each problem has an id, so its field can point at it (aria-describedby) and
+  // a screen reader reads the message when that field gets focus.
   const problems = useMemo(() => {
-    const p: string[] = [];
-    if (!name.trim()) p.push("Please enter your name.");
+    const p: { id: string; msg: string }[] = [];
+    if (!name.trim()) p.push({ id: "err-name", msg: "Please enter your name." });
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim()))
-      p.push("Please enter a valid email for your confirmation.");
+      p.push({ id: "err-email", msg: "Please enter a valid email for your confirmation." });
     if (isDelivery) {
       if (!line1.trim() || !city.trim() || !zip.trim())
-        p.push("Please enter your full delivery address.");
+        p.push({ id: "err-address", msg: "Please enter your full delivery address." });
       const r = validateDeliveryAddress(shopConfig, { city, state: shopConfig.delivery.state, zip });
-      if (line1.trim() && !r.ok) p.push(r.reason);
+      if (line1.trim() && !r.ok) p.push({ id: "err-area", msg: r.reason });
     }
     if (isCard && !cardConfigured)
-      p.push("Card payments aren't configured yet — choose cash, or add Square keys.");
-    if (couponInvalid) p.push("That coupon code isn't valid. Remove it to place your order.");
+      p.push({ id: "err-card", msg: "Card payments aren't configured yet — choose cash, or add Square keys." });
+    if (couponInvalid) p.push({ id: "err-coupon", msg: "That coupon code isn't valid. Remove it to place your order." });
     if (!day)
-      p.push(`No day in our booking window has room for everything in your cart. Try fewer of an item.`);
+      p.push({ id: "err-day", msg: `No day in our booking window has room for everything in your cart. Try fewer of an item.` });
     return p;
   }, [shopConfig, name, email, isDelivery, line1, city, zip, isCard, cardConfigured, couponInvalid, day]);
 
   const canSubmit = count > 0 && problems.length === 0;
+
+  /** After a submit attempt: marks a field invalid and ties it to its messages. */
+  function errorProps(...ids: string[]) {
+    const on = attempted ? ids.filter((id) => problems.some((p) => p.id === id)) : [];
+    return on.length ? { "aria-invalid": true as const, "aria-describedby": on.join(" ") } : {};
+  }
+
+  const line1Ref = useRef<HTMLInputElement>(null);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const emailRef = useRef<HTMLInputElement>(null);
+  const couponRef = useRef<HTMLInputElement>(null);
+  const summaryRef = useRef<HTMLDivElement>(null);
+  const confirmRef = useRef<HTMLHeadingElement>(null);
 
   // Load reCAPTCHA v3 script once (if configured).
   useEffect(() => {
@@ -292,7 +321,11 @@ export default function CheckoutForm({ appId, locationId, squareEnv }: Props) {
       }
       if (cancelled || !window.Square) return;
       const payments = window.Square.payments(appId, locationId);
-      const card = await payments.card();
+      // The card field's outline matches the other fields (3:1 on white); Square's
+      // own blue focus highlight stays.
+      const card = await payments.card({
+        style: { ".input-container": { borderColor: "#9a9083", borderRadius: "8px" } },
+      });
       await card.attach("#card-container");
       if (cancelled) return;
       cardRef.current = card;
@@ -304,15 +337,34 @@ export default function CheckoutForm({ appId, locationId, squareEnv }: Props) {
     };
   }, [appId, locationId, squareEnv, cardConfigured, hydrated, placed, count]);
 
+  // The confirmation replaces the form: take focus to its heading so a screen
+  // reader says the order went through.
   useEffect(() => {
-    if (placed) window.scrollTo({ top: 0, behavior: "auto" });
+    if (!placed) return;
+    window.scrollTo({ top: 0, behavior: "auto" });
+    confirmRef.current?.focus();
   }, [placed]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setAttempted(true);
     setServerError(null);
-    if (!canSubmit || submitting) return;
+    if (submitting) return;
+    if (!canSubmit) {
+      // Take them to the first field that needs fixing, in page order; with no
+      // field to blame (card setup, coupon, day), to the list of problems.
+      const fields: [string, React.RefObject<HTMLInputElement | null>][] = [
+        ["err-address", line1Ref],
+        ["err-area", line1Ref],
+        ["err-name", nameRef],
+        ["err-email", emailRef],
+        ["err-coupon", couponRef],
+      ];
+      const hit = fields.find(([id]) => problems.some((p) => p.id === id));
+      if (hit?.[1].current) hit[1].current.focus();
+      else requestAnimationFrame(() => summaryRef.current?.focus());
+      return;
+    }
 
     setSubmitting(true);
     try {
@@ -382,7 +434,7 @@ export default function CheckoutForm({ appId, locationId, squareEnv }: Props) {
   // ---- Loading (pre-hydration) ----
   if (!hydrated) {
     return (
-      <main className="min-h-screen section-padding">
+      <main id="main-content" tabIndex={-1} className="min-h-screen section-padding">
         <div className="container mx-auto max-w-2xl text-center" style={{ color: "var(--text-light)" }}>
           Loading your cart…
         </div>
@@ -394,10 +446,10 @@ export default function CheckoutForm({ appId, locationId, squareEnv }: Props) {
   if (placed) {
     const deliver = placed.method === "delivery";
     return (
-      <main className="min-h-screen section-padding">
+      <main id="main-content" tabIndex={-1} className="min-h-screen section-padding">
         <div className="container mx-auto max-w-lg text-center flex flex-col items-center">
           <p className="eyebrow mb-3">Order confirmed</p>
-          <h1 className="text-4xl mb-3" style={{ color: "var(--sage-deep)" }}>
+          <h1 ref={confirmRef} tabIndex={-1} className="text-4xl mb-3 outline-none" style={{ color: "var(--sage-ink)" }}>
             Thanks, {name || "friend"}! 🎉
           </h1>
           <div className="divider-sparkle mb-6" />
@@ -422,9 +474,9 @@ export default function CheckoutForm({ appId, locationId, squareEnv }: Props) {
   // ---- Empty cart ----
   if (count === 0) {
     return (
-      <main className="min-h-screen section-padding">
+      <main id="main-content" tabIndex={-1} className="min-h-screen section-padding">
         <div className="container mx-auto max-w-2xl text-center flex flex-col items-center">
-          <h1 className="text-4xl mb-4" style={{ color: "var(--sage-deep)" }}>
+          <h1 className="text-4xl mb-4" style={{ color: "var(--sage-ink)" }}>
             Your cart is empty
           </h1>
           <div className="divider-sparkle mb-6" />
@@ -437,13 +489,13 @@ export default function CheckoutForm({ appId, locationId, squareEnv }: Props) {
   }
 
   return (
-    <main className="min-h-screen py-12 px-4">
+    <main id="main-content" tabIndex={-1} className="min-h-screen py-12 px-4">
       <div className="container mx-auto max-w-5xl">
         <div className="mb-8">
           <Link href="/order" className="text-sm underline" style={{ color: "var(--text-light)" }}>
             ← Back to the menu
           </Link>
-          <h1 className="text-4xl mt-2" style={{ color: "var(--sage-deep)" }}>
+          <h1 className="text-4xl mt-2" style={{ color: "var(--sage-ink)" }}>
             Checkout
           </h1>
         </div>
@@ -453,22 +505,18 @@ export default function CheckoutForm({ appId, locationId, squareEnv }: Props) {
           <div className="space-y-8">
             {/* Fulfillment */}
             <section className="bg-white rounded-2xl p-6" style={{ border: "1px solid var(--border)" }}>
-              <h2 className="text-2xl mb-4" style={{ color: "var(--charcoal)" }}>
+              <h2 id="method-heading" className="text-2xl mb-4" style={{ color: "var(--charcoal)" }}>
                 How would you like to get it?
               </h2>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-2 gap-3" role="group" aria-labelledby="method-heading">
                 {fulfillmentMethods.map((m) => (
                   <button
                     type="button"
                     key={m}
                     onClick={() => setMethod(m)}
+                    aria-pressed={method === m}
                     className="rounded-xl px-4 py-3 text-center font-semibold transition-all"
-                    style={{
-                      fontFamily: "var(--font-quicksand), sans-serif",
-                      border: `2px solid ${method === m ? "var(--sage-deep)" : "var(--border)"}`,
-                      backgroundColor: method === m ? "rgba(156, 181, 163, 0.14)" : "var(--white)",
-                      color: "var(--charcoal)",
-                    }}
+                    style={choiceStyle(method === m)}
                   >
                     {m === "pickup" ? "Pickup" : "Local delivery"}
                     <span className="block text-xs font-normal mt-0.5" style={{ color: "var(--text-light)" }}>
@@ -483,7 +531,7 @@ export default function CheckoutForm({ appId, locationId, squareEnv }: Props) {
               </div>
 
               {isDelivery && (
-                <p className="text-sm mt-4 font-semibold" style={{ color: "var(--sage-deep)" }}>
+                <p className="text-sm mt-4 font-semibold" style={{ color: "var(--sage-text)" }}>
                   {freeDelivery
                     ? "🎉 You've qualified for free delivery!"
                     : `Add ${formatCents(remainingForFree)} more for free delivery (orders ${freeThresholdLabel}+).`}
@@ -504,14 +552,23 @@ export default function CheckoutForm({ appId, locationId, squareEnv }: Props) {
               {isDelivery && (
                 <div className="mt-4 space-y-3">
                   <Field label="Street address" required>
-                    <input className={inputBase} style={inputStyle} value={line1} onChange={(e) => setLine1(e.target.value)} />
+                    <input
+                      ref={line1Ref}
+                      className={inputBase}
+                      style={inputStyle}
+                      value={line1}
+                      onChange={(e) => setLine1(e.target.value)}
+                      autoComplete="address-line1"
+                      aria-required="true"
+                      {...errorProps("err-address", "err-area")}
+                    />
                   </Field>
                   <Field label="Apt / unit (optional)">
-                    <input className={inputBase} style={inputStyle} value={line2} onChange={(e) => setLine2(e.target.value)} />
+                    <input className={inputBase} style={inputStyle} value={line2} onChange={(e) => setLine2(e.target.value)} autoComplete="address-line2" />
                   </Field>
                   <div className="grid grid-cols-3 gap-3">
                     <Field label="Town" required>
-                      <select className={inputBase} style={inputStyle} value={city}
+                      <select className={inputBase} style={inputStyle} value={city} autoComplete="address-level2" aria-required="true"
                         onChange={(e) => {
                           setCity(e.target.value);
                           const z = shopConfig.delivery.zips[e.target.selectedIndex];
@@ -529,7 +586,7 @@ export default function CheckoutForm({ appId, locationId, squareEnv }: Props) {
                       <input className={inputBase} style={{ ...inputStyle, backgroundColor: "var(--cream)" }} value={shopConfig.delivery.state} readOnly />
                     </Field>
                     <Field label="ZIP" required>
-                      <select className={inputBase} style={inputStyle} value={zip} onChange={(e) => setZip(e.target.value)}>
+                      <select className={inputBase} style={inputStyle} value={zip} onChange={(e) => setZip(e.target.value)} autoComplete="postal-code" aria-required="true">
                         {shopConfig.delivery.zips.map((z) => (
                           <option key={z} value={z}>
                             {z}
@@ -543,7 +600,7 @@ export default function CheckoutForm({ appId, locationId, squareEnv }: Props) {
                     {shopConfig.delivery.zips.join(", ")}).
                   </p>
                   {deliveryError && (
-                    <p className="text-sm font-semibold" style={{ color: "#b3261e" }}>
+                    <p role="alert" className="text-sm font-semibold" style={{ color: "#b3261e" }}>
                       {deliveryError}
                     </p>
                   )}
@@ -579,7 +636,7 @@ export default function CheckoutForm({ appId, locationId, squareEnv }: Props) {
                         <p className="text-3xl leading-tight" style={{ fontFamily: "var(--font-cormorant), Georgia, serif", color: "var(--charcoal)" }}>
                           {weekdayOf(day)}
                         </p>
-                        <p className="text-lg font-semibold" style={{ fontFamily: "var(--font-quicksand), sans-serif", color: "var(--sage-ink)" }}>
+                        <p className="text-lg font-semibold" style={{ fontFamily: "var(--font-quicksand), sans-serif", color: "var(--sage-text)" }}>
                           {monthDayOf(day)}
                         </p>
                       </>
@@ -617,7 +674,7 @@ export default function CheckoutForm({ appId, locationId, squareEnv }: Props) {
                       type="button"
                       onClick={() => setPickedDay(earliestOpen)}
                       className="cal-link mt-4 text-sm font-semibold underline underline-offset-2 rounded"
-                      style={{ color: "var(--sage-ink)" }}
+                      style={{ color: "var(--sage-text)" }}
                     >
                       Switch to the earliest day ({shortDayLabel(earliestOpen)})
                     </button>
@@ -633,14 +690,33 @@ export default function CheckoutForm({ appId, locationId, squareEnv }: Props) {
               </h2>
               <div className="space-y-3">
                 <Field label="Name" required>
-                  <input className={inputBase} style={inputStyle} value={name} onChange={(e) => setName(e.target.value)} />
+                  <input
+                    ref={nameRef}
+                    className={inputBase}
+                    style={inputStyle}
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    autoComplete="name"
+                    aria-required="true"
+                    {...errorProps("err-name")}
+                  />
                 </Field>
                 <div className="grid sm:grid-cols-2 gap-3">
                   <Field label="Email" required>
-                    <input className={inputBase} style={inputStyle} type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+                    <input
+                      ref={emailRef}
+                      className={inputBase}
+                      style={inputStyle}
+                      type="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      autoComplete="email"
+                      aria-required="true"
+                      {...errorProps("err-email")}
+                    />
                   </Field>
                   <Field label="Phone (optional)">
-                    <input className={inputBase} style={inputStyle} value={phone} onChange={(e) => setPhone(e.target.value)} />
+                    <input className={inputBase} style={inputStyle} type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} autoComplete="tel" />
                   </Field>
                 </div>
                 <Field label="Order notes (optional)">
@@ -685,6 +761,7 @@ export default function CheckoutForm({ appId, locationId, squareEnv }: Props) {
               <div className="py-4" style={{ borderTop: "1px solid var(--border)" }}>
                 <Field label="Have a coupon code?">
                   <input
+                    ref={couponRef}
                     className={`${inputBase} uppercase`}
                     style={inputStyle}
                     value={couponInput}
@@ -692,15 +769,17 @@ export default function CheckoutForm({ appId, locationId, squareEnv }: Props) {
                     placeholder="Enter code"
                     autoCapitalize="characters"
                     autoComplete="off"
+                    aria-invalid={couponInvalid || undefined}
+                    aria-describedby={coupon || couponInvalid ? "coupon-msg" : undefined}
                   />
                 </Field>
                 {coupon && (
-                  <p className="mt-1.5 text-sm font-semibold" style={{ color: "var(--sage-deep)" }}>
+                  <p id="coupon-msg" role="status" className="mt-1.5 text-sm font-semibold" style={{ color: "var(--sage-text)" }}>
                     Code {coupon.code} applied 🎉
                   </p>
                 )}
                 {couponInvalid && (
-                  <p className="mt-1.5 text-sm font-semibold" style={{ color: "#b3261e" }}>
+                  <p id="coupon-msg" role="alert" className="mt-1.5 text-sm font-semibold" style={{ color: "#b3261e" }}>
                     That code isn&apos;t valid.
                   </p>
                 )}
@@ -737,22 +816,18 @@ export default function CheckoutForm({ appId, locationId, squareEnv }: Props) {
 
             {/* Payment */}
             <section className="bg-white rounded-2xl p-6" style={{ border: "1px solid var(--border)" }}>
-              <h2 className="text-2xl mb-4" style={{ color: "var(--charcoal)" }}>
+              <h2 id="payment-heading" className="text-2xl mb-4" style={{ color: "var(--charcoal)" }}>
                 Payment
               </h2>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-2 gap-3" role="group" aria-labelledby="payment-heading">
                 {paymentMethods.map((pm) => (
                   <button
                     type="button"
                     key={pm}
                     onClick={() => setPayment(pm)}
+                    aria-pressed={payment === pm}
                     className="rounded-xl px-4 py-3 text-center font-semibold transition-all"
-                    style={{
-                      fontFamily: "var(--font-quicksand), sans-serif",
-                      border: `2px solid ${payment === pm ? "var(--sage-deep)" : "var(--border)"}`,
-                      backgroundColor: payment === pm ? "rgba(156, 181, 163, 0.14)" : "var(--white)",
-                      color: "var(--charcoal)",
-                    }}
+                    style={choiceStyle(payment === pm)}
                   >
                     {pm === "card" ? "Pay by card" : "Cash at pickup/delivery"}
                     <span className="block text-xs font-normal mt-0.5" style={{ color: "var(--text-light)" }}>
@@ -781,27 +856,33 @@ export default function CheckoutForm({ appId, locationId, squareEnv }: Props) {
                 )
               )}
 
+              {/* Announced when it appears; each field it names points here too. */}
               {attempted && problems.length > 0 && (
-                <ul className="mt-4 space-y-1">
-                  {problems.map((p) => (
-                    <li key={p} className="text-sm" style={{ color: "#b3261e" }}>
-                      • {p}
-                    </li>
-                  ))}
-                </ul>
+                <div ref={summaryRef} tabIndex={-1} role="alert" className="mt-4 outline-none">
+                  <ul className="space-y-1">
+                    {problems.map((p) => (
+                      <li key={p.id} id={p.id} className="text-sm" style={{ color: "#b3261e" }}>
+                        <span aria-hidden="true">• </span>
+                        {p.msg}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               )}
 
               {serverError && (
-                <p className="mt-4 text-sm font-semibold" style={{ color: "#b3261e" }}>
+                <p role="alert" className="mt-4 text-sm font-semibold" style={{ color: "#b3261e" }}>
                   {serverError}
                 </p>
               )}
 
+              {/* Faded only while placing the order (disabled then); a faded but
+                  still-usable button would drop its text under 4.5:1. */}
               <button
                 type="submit"
                 disabled={submitting}
                 className="btn-primary w-full mt-5"
-                style={{ display: "block", opacity: submitting || (attempted && !canSubmit) ? 0.7 : 1 }}
+                style={{ display: "block", opacity: submitting ? 0.7 : 1 }}
               >
                 {submitting
                   ? "Placing order…"
@@ -815,8 +896,17 @@ export default function CheckoutForm({ appId, locationId, squareEnv }: Props) {
                   : "Pay with cash when you pick up or receive your order."}
               </p>
               {RECAPTCHA_SITE_KEY && (
-                <p className="text-[10px] text-center mt-2" style={{ color: "var(--text-light)" }}>
-                  Protected by reCAPTCHA.
+                // Google's wording, required since its floating badge is hidden (globals.css)
+                <p className="text-xs text-center mt-2" style={{ color: "var(--text-light)" }}>
+                  Protected by reCAPTCHA. The Google{" "}
+                  <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer" className="underline">
+                    Privacy Policy
+                  </a>{" "}
+                  and{" "}
+                  <a href="https://policies.google.com/terms" target="_blank" rel="noopener noreferrer" className="underline">
+                    Terms of Service
+                  </a>{" "}
+                  apply.
                 </p>
               )}
             </section>

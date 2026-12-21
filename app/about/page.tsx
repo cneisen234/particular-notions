@@ -11,11 +11,11 @@ export const metadata: Metadata = {
 
 export default function About() {
   return (
-    <main className="min-h-screen">
+    <main id="main-content" tabIndex={-1} className="min-h-screen">
       {/* Hero */}
       <section className="py-16 px-4">
         <div className="container mx-auto max-w-4xl text-center flex flex-col items-center">
-          <h1 className="text-5xl mb-5" style={{ color: 'var(--sage-deep)' }}>Meet Megan</h1>
+          <h1 className="text-5xl mb-5" style={{ color: 'var(--sage-ink)' }}>Meet Megan</h1>
           <div className="divider-sparkle" />
         </div>
       </section>

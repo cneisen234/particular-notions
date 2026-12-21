@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { asPackSize, isOrderable, packName, packOptions, type PackSize, type Product } from "@/lib/inventory";
 import { formatCents } from "@/lib/money";
 import { useCart } from "./CartProvider";
@@ -68,13 +68,30 @@ export default function ProductCard({ product, eager = false }: { product: Produ
   const atLimit = limitUsed(product.id) + option.limitUnits > product.remaining;
   const name = packName(product, option.size);
 
+  // "Add" swaps to the −/+ stepper and back, which would drop keyboard focus on
+  // the page: keep it on the button that took the Add button's place.
+  const addRef = useRef<HTMLButtonElement>(null);
+  const minusRef = useRef<HTMLButtonElement>(null);
+  const plusRef = useRef<HTMLButtonElement>(null);
+  const refocus = useRef<"add" | "stepper" | null>(null);
+  useEffect(() => {
+    const target = refocus.current;
+    if (!target) return;
+    refocus.current = null;
+    if (target === "add") addRef.current?.focus();
+    else (plusRef.current && !plusRef.current.disabled ? plusRef.current : minusRef.current)?.focus();
+  }, [inCart]);
+
   return (
     <div
       className="flex flex-col rounded-2xl overflow-hidden bg-white shadow-sm transition-all"
-      style={{ border: "1px solid var(--border)", opacity: orderable ? 1 : 0.6 }}
+      style={{ border: "1px solid var(--border)" }}
     >
+      {/* Sold out: the photo fades, the words stay readable */}
       <div className="relative">
-        <ProductImage product={product} eager={eager} />
+        <div style={{ opacity: orderable ? 1 : 0.6 }}>
+          <ProductImage product={product} eager={eager} />
+        </div>
         {!orderable && (
           <span
             className="absolute top-3 right-3 px-3 py-1 rounded-full text-xs font-semibold text-white"
@@ -102,8 +119,8 @@ export default function ProductCard({ product, eager = false }: { product: Produ
               value={option.size ?? ""}
               onChange={(e) => setPack(asPackSize(Number(e.target.value)))}
               disabled={!orderable}
-              className="w-full rounded-lg px-3 py-2.5 text-base bg-white focus:outline-none"
-              style={{ border: "1px solid var(--border)", color: "var(--charcoal)" }}
+              className="w-full rounded-lg px-3 py-2.5 text-base bg-white"
+              style={{ border: "1px solid var(--field-border)", color: "var(--charcoal)" }}
             >
               {options.map((o) => (
                 <option key={o.label} value={o.size ?? ""}>
@@ -117,9 +134,13 @@ export default function ProductCard({ product, eager = false }: { product: Produ
         <div className="flex items-center justify-between mt-auto">
           <span
             className="text-lg font-semibold"
-            style={{ fontFamily: "var(--font-quicksand), sans-serif", color: "var(--sage-deep)" }}
+            style={{ fontFamily: "var(--font-quicksand), sans-serif", color: "var(--sage-text)" }}
           >
             {formatCents(option.priceCents)}
+          </span>
+          {/* Says the new count aloud as things are added or taken off */}
+          <span className="sr-only" aria-live="polite">
+            {inCart > 0 ? `${inCart} ${name} in your cart` : ""}
           </span>
 
           {!orderable ? (
@@ -128,7 +149,11 @@ export default function ProductCard({ product, eager = false }: { product: Produ
             </span>
           ) : inCart === 0 ? (
             <button
-              onClick={() => add(product.id, option.size, false)}
+              ref={addRef}
+              onClick={() => {
+                refocus.current = "stepper";
+                add(product.id, option.size, false);
+              }}
               disabled={atLimit}
               className="btn-primary"
               style={{ padding: "0.55rem 1.4rem", fontSize: "0.95rem", opacity: atLimit ? 0.5 : 1, cursor: atLimit ? "not-allowed" : "pointer" }}
@@ -141,7 +166,11 @@ export default function ProductCard({ product, eager = false }: { product: Produ
               style={{ border: "1px solid var(--border)", backgroundColor: "var(--cream)" }}
             >
               <button
-                onClick={() => takeFrom && setQty(product.id, option.size, takeFrom.sliced, takeFrom.qty - 1)}
+                ref={minusRef}
+                onClick={() => {
+                  if (inCart === 1) refocus.current = "add";
+                  if (takeFrom) setQty(product.id, option.size, takeFrom.sliced, takeFrom.qty - 1);
+                }}
                 aria-label={`Remove one ${name}`}
                 className="w-8 h-8 rounded-full flex items-center justify-center text-lg leading-none transition-colors"
                 style={{ color: "var(--sage-deep)" }}
@@ -152,6 +181,7 @@ export default function ProductCard({ product, eager = false }: { product: Produ
                 {inCart}
               </span>
               <button
+                ref={plusRef}
                 onClick={() => add(product.id, option.size, false)}
                 disabled={atLimit}
                 aria-label={`Add one ${name}`}
@@ -165,7 +195,7 @@ export default function ProductCard({ product, eager = false }: { product: Produ
         </div>
 
         {orderable && atLimit && (
-          <p className="text-xs mt-2 text-right" style={{ color: "var(--gold-deep)" }}>
+          <p className="text-xs mt-2 text-right" style={{ color: "var(--gold-ink)" }}>
             {product.remaining > limitUsed(product.id)
               ? `Not enough left on any one day for a ${option.label}`
               : "That’s the most we can bake for one day"}

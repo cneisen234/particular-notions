@@ -32,29 +32,41 @@ export default function EmailAddress({ variant = 'link', onDark = false, classNa
     }
   };
 
+  // The button's name is its visible words (the address itself), so a screen
+  // reader hears the address; "Copied" is announced from a live region.
+  const announce = (
+    <span className="sr-only" aria-live="polite">
+      {copied ? 'Email address copied' : ''}
+    </span>
+  );
+
   if (variant === 'button') {
     return (
-      <button
-        onClick={copy}
-        className={`btn-primary inline-flex items-center justify-center gap-2 max-w-full break-all text-center leading-tight ${className}`}
-        aria-label="Copy email address"
-      >
-        {copied ? 'Copied to clipboard!' : `${USER}@${DOMAIN.join('.')}`}
-      </button>
+      <>
+        <button
+          onClick={copy}
+          className={`btn-primary inline-flex items-center justify-center gap-2 max-w-full break-all text-center leading-tight ${className}`}
+        >
+          {copied ? 'Copied to clipboard!' : `${USER}@${DOMAIN.join('.')}`}
+        </button>
+        {announce}
+      </>
     );
   }
 
   return (
-    <button
-      onClick={copy}
-      className={`inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5 max-w-full break-all text-left font-semibold hover:underline ${className}`}
-      style={{ color: onDark ? 'var(--cream)' : 'var(--sage-deep)' }}
-      aria-label="Copy email address"
-    >
-      <span className="break-all">{`${USER}@${DOMAIN.join('.')}`}</span>
-      <span className="text-xs" style={{ color: onDark ? 'var(--gold-soft)' : 'var(--text-light)' }}>
-        {copied ? '(copied!)' : '(click to copy)'}
-      </span>
-    </button>
+    <>
+      <button
+        onClick={copy}
+        className={`inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5 max-w-full break-all text-left font-semibold hover:underline ${className}`}
+        style={{ color: onDark ? 'var(--cream)' : 'var(--sage-text)' }}
+      >
+        <span className="break-all">{`${USER}@${DOMAIN.join('.')}`}</span>
+        <span className="text-xs" style={{ color: onDark ? 'var(--gold-soft)' : 'var(--text-light)' }}>
+          {copied ? '(copied!)' : '(click to copy)'}
+        </span>
+      </button>
+      {announce}
+    </>
   );
 }
