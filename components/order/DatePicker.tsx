@@ -1,27 +1,22 @@
 "use client";
 
-// Inline month calendar for choosing the pickup/delivery day at checkout.
-//
-// Follows the WAI-ARIA date-grid pattern: one tab stop for the whole month
-// (roving tabindex), arrow keys move by day/week, Home/End to the week's ends,
-// PageUp/PageDown by month. Bookable days read as soft sage chips, the chosen
-// day is solid sage, booked-up days are struck through (still focusable so a
-// screen reader hears why), and days outside the booking window are muted.
-// Days are YYYY-MM-DD strings, all math at UTC noon (see lib/fulfillment).
+// The days an order can be for, a month at a time. The keyboard moves as in any calendar (WAI-ARIA's date grid): one stop
+// for Tab, arrows by day and week, Home and End within the week, Page Up and Down by month.
 
 import { useEffect, useRef, useState } from "react";
-import { addDays, dayDate, dayLabel, isoDate } from "@/lib/fulfillment";
+import { addDays, addMonths, dayLabel, monthLabel, monthOf, shiftMonths, weekdayNumber } from "@/lib/dates";
+import { RoundButton } from "../Button";
+import Icon from "../Icon";
+import Title from "../Title";
 
 export type DayStatus = "available" | "booked" | "closed";
 
 type Props = {
-  /** The chosen day (YYYY-MM-DD), if any. */
   value: string | null;
   onChange: (day: string) => void;
-  /** First and last bookable days. */
+  /** The days that can be booked, from and to. */
   first: string;
   last: string;
-  /** The shop's today, marked on the calendar. */
   today: string;
   /** Whether a day inside [first, last] can take this order. */
   status: (day: string) => DayStatus;
@@ -39,33 +34,9 @@ const WEEKDAYS = [
   ["S", "Saturday"],
 ] as const;
 
-/** "2026-11-01" for any day in November 2026. */
-function monthOf(day: string): string {
-  return `${day.slice(0, 7)}-01`;
-}
-
-/** The first of the month `n` months from `month`. */
-function addMonths(month: string, n: number): string {
-  const d = dayDate(month);
-  d.setUTCMonth(d.getUTCMonth() + n, 1);
-  return isoDate(d);
-}
-
-/** The same day-of-month `n` months on, clamped to that month's length. */
-function shiftMonths(day: string, n: number): string {
-  const target = addMonths(monthOf(day), n);
-  const lastOfTarget = addDays(addMonths(target, 1), -1);
-  const want = `${target.slice(0, 8)}${day.slice(8)}`;
-  return want > lastOfTarget ? lastOfTarget : want;
-}
-
-function monthTitle(month: string): string {
-  return new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "long", year: "numeric" }).format(dayDate(month));
-}
-
 /** The month's days in weeks (Sunday first), padded with nulls. */
 function monthWeeks(month: string): (string | null)[][] {
-  const lead = dayDate(month).getUTCDay();
+  const lead = weekdayNumber(month);
   const end = addMonths(month, 1);
   const cells: (string | null)[] = Array(lead).fill(null);
   for (let d = month; d < end; d = addDays(d, 1)) cells.push(d);
@@ -77,17 +48,8 @@ function monthWeeks(month: string): (string | null)[][] {
 
 const clamp = (day: string, lo: string, hi: string) => (day < lo ? lo : day > hi ? hi : day);
 
-function Chevron({ dir }: { dir: "left" | "right" }) {
-  return (
-    <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d={dir === "left" ? "M12.5 15 7.5 10l5-5" : "M7.5 5l5 5-5 5"} />
-    </svg>
-  );
-}
-
 export default function DatePicker({ value, onChange, first, last, today, status, label }: Props) {
   const [month, setMonth] = useState(() => monthOf(value ?? first));
-  // The day holding the grid's single tab stop.
   const [focusDay, setFocusDay] = useState(() => value ?? first);
   const keyboardMove = useRef(false);
   const buttons = useRef(new Map<string, HTMLButtonElement>());
@@ -124,7 +86,7 @@ export default function DatePicker({ value, onChange, first, last, today, status
   }
 
   function onKeyDown(e: React.KeyboardEvent, day: string) {
-    const weekday = dayDate(day).getUTCDay();
+    const weekday = weekdayNumber(day);
     const moves: Record<string, () => string> = {
       ArrowLeft: () => addDays(day, -1),
       ArrowRight: () => addDays(day, 1),
@@ -144,7 +106,6 @@ export default function DatePicker({ value, onChange, first, last, today, status
   function goMonth(n: number) {
     const target = addMonths(month, n);
     setMonth(target);
-    // Land the tab stop on the first bookable day of that month.
     let d = clamp(target, first, last);
     const end = addMonths(target, 1);
     while (d < end && d <= last && status(d) !== "available") d = addDays(d, 1);
@@ -157,11 +118,10 @@ export default function DatePicker({ value, onChange, first, last, today, status
 
   return (
     <div className="w-full">
-      {/* Month header */}
       <div className="flex items-center justify-between mb-3">
-        <h3 id={titleId} aria-live="polite" className="text-xl" style={{ color: "var(--charcoal)" }}>
-          {monthTitle(month)}
-        </h3>
+        <Title as="h3" look="month" id={titleId} aria-live="polite">
+          {monthLabel(month)}
+        </Title>
         <div className="flex items-center gap-1">
           {(
             [
@@ -169,26 +129,18 @@ export default function DatePicker({ value, onChange, first, last, today, status
               [1, "right", canNext, "Next month"],
             ] as const
           ).map(([n, dir, enabled, name]) => (
-            <button
-              key={dir}
-              type="button"
-              onClick={() => goMonth(n)}
-              disabled={!enabled}
-              aria-label={name}
-              className="cal-nav w-10 h-10 rounded-full flex items-center justify-center transition-colors"
-            >
-              <Chevron dir={dir} />
-            </button>
+            <RoundButton key={dir} size={40} look="plain" label={name} onClick={() => goMonth(n)} disabled={!enabled}>
+              <Icon name={dir} size={18} />
+            </RoundButton>
           ))}
         </div>
       </div>
 
-      {/* Month grid */}
-      <table role="grid" aria-label={`${label}, ${monthTitle(month)}`} className="w-full border-collapse table-fixed">
+      <table role="grid" aria-label={`${label}, ${monthLabel(month)}`} className="w-full border-collapse table-fixed">
         <thead>
           <tr>
             {WEEKDAYS.map(([short, full], i) => (
-              <th key={i} scope="col" abbr={full} className="pb-2 text-xs font-semibold" style={{ color: "var(--text-muted)", fontFamily: "var(--font-quicksand), sans-serif" }}>
+              <th key={i} scope="col" abbr={full} className="pb-2 font-brand text-xs font-semibold text-muted">
                 <span aria-hidden="true">{short}</span>
                 <span className="sr-only">{full}</span>
               </th>
@@ -225,7 +177,7 @@ export default function DatePicker({ value, onChange, first, last, today, status
                       onKeyDown={(e) => onKeyDown(e, day)}
                       data-status={s}
                       data-selected={selected || undefined}
-                      className="cal-day relative mx-auto flex w-full max-w-11 aspect-square items-center justify-center rounded-full text-[0.95rem] transition-colors"
+                      className="cal-day relative mx-auto flex w-full max-w-11 aspect-square items-center justify-center rounded-full transition-colors"
                     >
                       {Number(day.slice(8))}
                       {isToday && <span aria-hidden="true" className="cal-today absolute bottom-1 h-1 w-1 rounded-full" />}
@@ -239,8 +191,8 @@ export default function DatePicker({ value, onChange, first, last, today, status
       </table>
 
       {monthHasBooked && (
-        <p className="mt-3 flex items-center gap-2 text-xs" style={{ color: "var(--text-muted)" }}>
-          <span data-status="booked" className="cal-day inline-flex h-6 w-6 items-center justify-center rounded-full text-[0.7rem]" aria-hidden="true">
+        <p className="mt-3 flex items-center gap-2 text-xs text-muted">
+          <span data-status="booked" className="cal-day cal-example inline-flex h-6 w-6 items-center justify-center rounded-full" aria-hidden="true">
             14
           </span>
           Booked up — try another day

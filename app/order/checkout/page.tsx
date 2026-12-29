@@ -4,23 +4,19 @@ import CheckoutForm from "@/components/order/CheckoutForm";
 import { getShop } from "@/lib/shop";
 
 export const metadata: Metadata = {
-  title: "Checkout — Megan’s Sourdough",
+  title: "Checkout",
+  description: "Pick your day and place your order with Megan’s Sourdough.",
 };
 
-// The shop's settings and what's left today come from the database on every visit.
+// The shop's settings and what's left come from the database on every visit.
 export const dynamic = "force-dynamic";
 
 export default async function CheckoutPage() {
-  // Square Application ID + Location ID are public identifiers used by the
-  // browser Web Payments SDK; the server reads them here and passes them down.
-  // The access token stays server-only (used at charge time).
+  // These two are meant for browsers; the key that can charge stays on the server.
+  const square = { appId: process.env.SQUARE_APPLICATION_ID ?? "", locationId: process.env.SQUARE_LOCATION_ID ?? "", env: process.env.SQUARE_ENV ?? "sandbox" };
   return (
     <CartProvider shop={await getShop()}>
-      <CheckoutForm
-        appId={process.env.SQUARE_APPLICATION_ID ?? ""}
-        locationId={process.env.SQUARE_LOCATION_ID ?? ""}
-        squareEnv={process.env.SQUARE_ENV ?? "sandbox"}
-      />
+      <CheckoutForm square={square} />
     </CartProvider>
   );
 }

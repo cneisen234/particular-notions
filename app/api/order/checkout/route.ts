@@ -1,59 +1,20 @@
-// Place an order: verify reCAPTCHA, then validate + charge (card) + notify.
-// All money is recomputed server-side; the client's totals are never trusted.
+import { OrderRefused, PaymentUnclear, placeOrder } from "@/lib/checkout";
+import { isHuman, NOT_HUMAN } from "@/lib/recaptcha";
+import { refuse } from "@/lib/refuse";
 
-import { placeOrder, OrderError, PaymentError, type CheckoutInput } from "@/lib/checkout";
-import { verifyRecaptcha } from "@/lib/recaptcha";
-
-type Body = CheckoutInput & { recaptchaToken?: string };
-
-function clientIp(request: Request): string | undefined {
-  const fwd = request.headers.get("x-forwarded-for");
-  return fwd ? fwd.split(",")[0]!.trim() : undefined;
-}
+// An unclear payment is asked about again after the page has its answer.
+export const maxDuration = 300;
 
 export async function POST(request: Request) {
-  let body: Body;
+  const body = await request.json().catch(() => null);
+  if (!body) return refuse(400, { message: "Something went wrong. Please try again." });
+  if (!(await isHuman(request, body.token, "checkout"))) return refuse(400, { message: NOT_HUMAN, refresh: true });
   try {
-    body = await request.json();
-  } catch {
-    return Response.json({ ok: false, message: "Invalid request." }, { status: 400 });
-  }
-
-  // Bot gate before any Square work.
-  const recaptcha = await verifyRecaptcha(body.recaptchaToken, "checkout", clientIp(request));
-  if (!recaptcha.ok) {
-    return Response.json(
-      { ok: false, message: "Couldn't verify you're human. Please refresh and try again." },
-      { status: 400 },
-    );
-  }
-
-  try {
-    const order = await placeOrder({
-      lines: body.lines,
-      method: body.method,
-      payment: body.payment,
-      customer: body.customer,
-      address: body.address,
-      fulfillmentDate: body.fulfillmentDate,
-      sourceId: body.sourceId,
-      couponCode: body.couponCode,
-    });
-    return Response.json({ ok: true, ...order });
+    return Response.json({ ok: true, ...(await placeOrder(body)) });
   } catch (err) {
-    if (err instanceof OrderError) {
-      return Response.json(
-        { ok: false, message: err.message, problems: err.problems, soldOut: err.soldOut, paused: err.paused },
-        { status: 409 },
-      );
-    }
-    if (err instanceof PaymentError) {
-      return Response.json({ ok: false, message: err.message }, { status: 402 });
-    }
-    console.error("[checkout] unexpected error:", err);
-    return Response.json(
-      { ok: false, message: "Something went wrong placing your order. Please try again." },
-      { status: 500 },
-    );
+    if (err instanceof OrderRefused) return refuse(409, { message: err.message, ...err.more });
+    if (err instanceof PaymentUnclear) return refuse(503, { message: err.message, unclear: true });
+    console.error("[checkout] An order failed:", err);
+    return refuse(500, { message: "We couldn’t tell if your order went through. Press the button again: it won’t be placed twice.", unclear: true });
   }
 }

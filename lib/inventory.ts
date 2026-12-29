@@ -1,44 +1,26 @@
-// The product catalog: plain types and helpers over the shop loaded from the
-// database (lib/shop.ts), managed in Pilot Light. No server-only imports, so
-// both the storefront (browser) and the checkout (server) can use it.
-//
-// DAILY LIMIT: `dailyLimit` is how many can be ordered for each pickup/delivery
-// day. Saved orders count it down for their day (`Shop.booked`); customers pick
-// the day at checkout, so `remaining` is the most left on any one day they could
-// book, and 0 means every bookable day is full. `available: false` turns an item
-// off regardless of its limit (e.g. a temporary pause).
-//
-// PACKS: a product with a 2-, 4-, 6- or 12-pack price can also be bought in that
-// size (e.g. cookies: 2 for the regular price, or a 6- or 12-pack; bread: one
-// loaf, or a 2-pack). The daily limit counts regular packs, so each bigger pack
-// takes its share (a 12-pack of a 2-cookie product takes 6, a 2-pack of bread 2).
+// The catalog, as the shop page and the checkout both use it. A product's daily limit is how many can be ordered for each day, counted in regular packs: a bigger pack takes its share
+// (a 12-pack of a product that comes in twos takes 6).
 
 import type { ShopConfig } from "@/lib/shop-config";
 
 export type Category = {
   id: string;
   name: string;
-  /** Optional blurb shown under the section heading on the storefront. */
-  description?: string;
+  description: string | null;
 };
 
 export type Product = {
   id: string;
   name: string;
   description: string;
-  /** Matches a Category id. */
   category: string;
-  /** Price in integer cents (e.g. 900 = $9.00). */
   priceCents: number;
-  /** How many can be ordered for each pickup/delivery day. */
   dailyLimit: number;
-  /** The most left on any one bookable pickup/delivery day (sold out at 0). */
+  /** The most left on any one day it can be booked for. */
   remaining: number;
-  /** False turns this item off regardless of its limit. */
   available: boolean;
   /** Advance notice this item needs, in hours; null uses the shop's default. */
   leadTimeHours: number | null;
-  /** The product's photo, if it has one. */
   imageUrl: string | null;
   /** How many come at the regular price (e.g. 2 cookies); null is one. */
   packSize: number | null;
@@ -51,29 +33,18 @@ export type Product = {
   canSlice: boolean;
 };
 
-/** Everything the storefront and checkout need, loaded fresh for each request. */
 export type Shop = {
   config: ShopConfig;
-  /** In storefront display order. */
   categories: Category[];
-  /** In catalog order. */
   products: Product[];
-  /**
-   * How much of each product's daily limit saved orders already hold, for the
-   * days in the booking window. Keyed `${productId}|${YYYY-MM-DD}`; days with
-   * nothing booked are left out.
-   */
+  /** How much of its daily limit is ordered, by `${productId}|${YYYY-MM-DD}`. */
   booked: Record<string, number>;
 };
 
-// ---- Helpers ----
-
-/** An item can be ordered when it isn't off and has some left for its day. */
 export function isOrderable(p: Product): boolean {
   return p.available && p.remaining > 0;
 }
 
-/** Look up a product by id (undefined if not found). */
 export function getProduct(shop: Shop, id: string): Product | undefined {
   return shop.products.find((p) => p.id === id);
 }
@@ -105,16 +76,13 @@ export function shortOn(shop: Shop, units: Map<string, number>, day: string): Pr
   return short;
 }
 
-// ---- Packs ----
-
 /** The bigger packs a product can also be sold in, when it has a price for them. */
-export const PACK_SIZES = [2, 4, 6, 12] as const;
+const PACK_SIZES = [2, 4, 6, 12] as const;
 export type PackSize = (typeof PACK_SIZES)[number];
 
 /** One way to buy a product: its regular pack (`size` null) or a 2-, 4-, 6- or 12-pack. */
 export type PackOption = {
   size: PackSize | null;
-  /** e.g. "2-Pack", "12-Pack". */
   label: string;
   priceCents: number;
   /** How much of the daily limit (counted in regular packs) one of these takes. */
@@ -156,11 +124,7 @@ export function packOption(p: Product, size: PackSize | null): PackOption | unde
   return packOptions(p).find((o) => o.size === size);
 }
 
-/**
- * The product's name for a cart line or an order item: as it is for the regular
- * pack; for a bigger pack, its "(2-Pack)" ending becomes "(12-Pack)", or
- * "(12-Pack)" is added when the name has none.
- */
+/** The name with the pack it's bought in: "Cookies (2-Pack)" becomes "Cookies (12-Pack)". */
 export function packName(p: Product, size: PackSize | null, sliced = false): string {
   const slicing = sliced ? ", pre-sliced" : "";
   if (size === null) return `${p.name}${slicing}`;
@@ -169,11 +133,7 @@ export function packName(p: Product, size: PackSize | null, sliced = false): str
   return `${named.test(p.name) ? p.name.replace(named, ` ${label}`) : `${p.name} ${label}`}${slicing}`;
 }
 
-/**
- * Storefront-ready grouping: categories in display order, each with its
- * products (orderable first, sold-out/off sunk to the bottom — stable within
- * each group). Categories with no products are omitted.
- */
+/** Each category with its products, what can be ordered first. Empty ones are left out. */
 export function catalogByCategory(shop: Shop): { category: Category; products: Product[] }[] {
   return shop.categories
     .map((category) => ({

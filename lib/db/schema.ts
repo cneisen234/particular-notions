@@ -1,6 +1,4 @@
-// The store's database (Drizzle). Built from what lib/shop-config.ts and
-// lib/inventory.ts used to hold as code, plus the orders the site now saves.
-// Pilot Light manages these tables for the owner; the site reads them.
+// The shop's database. Pilot Light changes these tables for the owner; the site reads them and adds orders.
 
 import { sql } from "drizzle-orm";
 import { boolean, check, date, index, integer, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
@@ -9,8 +7,6 @@ export const orderStatus = pgEnum("order_status", ["new", "preparing", "ready", 
 export const fulfillmentMethod = pgEnum("fulfillment_method", ["pickup", "delivery"]);
 export const paymentMethod = pgEnum("payment_method", ["card", "cash"]);
 export const paymentStatus = pgEnum("payment_status", ["pending", "completed", "failed", "refunded"]);
-
-// ---- Catalog ----
 
 export const categories = pgTable("categories", {
   // A slug for the original categories (e.g. "sourdough-bread"); new ones made in Pilot Light get a random id.
@@ -49,7 +45,6 @@ export const products = pgTable(
     fourPackPriceCents: integer("four_pack_price_cents"),
     sixPackPriceCents: integer("six_pack_price_cents"),
     twelvePackPriceCents: integer("twelve_pack_price_cents"),
-    // Customers can have it pre-sliced at checkout, for the shop's slicing price a loaf (Megan's request, 2026-12-08).
     canSlice: boolean("can_slice").notNull().default(false),
     sortOrder: integer("sort_order").notNull().default(0),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -67,8 +62,6 @@ export const products = pgTable(
   ],
 );
 
-// ---- Shop settings (one row) ----
-
 export const settings = pgTable(
   "settings",
   {
@@ -76,7 +69,6 @@ export const settings = pgTable(
     acceptingOrders: boolean("accepting_orders").notNull().default(true),
     pausedMessage: text("paused_message").notNull().default(""),
     deliveryFeeCents: integer("delivery_fee_cents").notNull().default(0),
-    // Subtotal at or above which delivery is free.
     freeDeliveryThresholdCents: integer("free_delivery_threshold_cents").notNull().default(0),
     // Card fee in basis points (300 = 3%) of subtotal + delivery; none for cash.
     cardSurchargeBps: integer("card_surcharge_bps").notNull().default(0),
@@ -93,7 +85,7 @@ export const settings = pgTable(
     deliveryState: text("delivery_state").notNull().default(""),
     cardPayments: boolean("card_payments").notNull().default(true),
     cashPayments: boolean("cash_payments").notNull().default(true),
-    // What pre-slicing costs, for each loaf (Megan's request, 2026-12-08: $1).
+    // What pre-slicing costs, for each loaf.
     slicingFeeCents: integer("slicing_fee_cents").notNull().default(100),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -116,8 +108,6 @@ export const deliveryTowns = pgTable(
   },
   (t) => [uniqueIndex("delivery_towns_city_zip_key").on(t.city, t.zip)],
 );
-
-// ---- Orders ----
 
 export const orders = pgTable(
   "orders",
@@ -199,10 +189,6 @@ export const payments = pgTable(
   (t) => [uniqueIndex("payments_square_id_key").on(t.squarePaymentId), index("payments_order_idx").on(t.orderId)],
 );
 
-// ---- Coupons ----
-// Codes a customer types at checkout, as on Soady Poppers: a percentage or a
-// dollar amount off the products (never delivery). Stored uppercased and
-// matched case-insensitively; switch one off without deleting it.
 
 export const couponKind = pgEnum("coupon_kind", ["percent", "fixed"]);
 
@@ -224,17 +210,3 @@ export const coupons = pgTable(
   },
   (t) => [uniqueIndex("coupons_code_key").on(t.code)],
 );
-
-// ---- Gallery ----
-
-export const galleryPhotos = pgTable("gallery_photos", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  imageUrl: text("image_url").notNull(),
-  // Read aloud by screen readers; describes the photo.
-  altText: text("alt_text").notNull().default(""),
-  caption: text("caption"),
-  sortOrder: integer("sort_order").notNull().default(0),
-  visible: boolean("visible").notNull().default(true),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-});

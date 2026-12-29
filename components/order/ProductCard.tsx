@@ -4,42 +4,23 @@ import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 import { asPackSize, isOrderable, packName, packOptions, type PackSize, type Product } from "@/lib/inventory";
 import { formatCents } from "@/lib/money";
+import { Button } from "../Button";
+import { Card } from "../Card";
+import { ChoiceBox } from "../form";
+import Icon from "../Icon";
+import Stepper from "../Stepper";
+import Title from "../Title";
 import { useCart } from "./CartProvider";
+import WhyFull from "./WhyFull";
 
-/** Product photo with a graceful sage placeholder if the image is missing. */
+/** `eager`: on screen as the menu opens. A photo that's missing or broken shows a loaf. */
 function ProductImage({ product, eager }: { product: Product; eager: boolean }) {
   const [failed, setFailed] = useState(false);
-  const showPlaceholder = !product.imageUrl || failed;
-
   return (
-    <div
-      className="relative w-full aspect-square overflow-hidden"
-      style={{ backgroundColor: "var(--sage-soft)" }}
-    >
-      {showPlaceholder ? (
-        <div className="absolute inset-0 flex items-center justify-center">
-          <svg
-            viewBox="0 0 64 64"
-            width="72"
-            height="72"
-            fill="none"
-            stroke="var(--sage-deep)"
-            strokeWidth="2.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            style={{ opacity: 0.7 }}
-            aria-hidden="true"
-          >
-            {/* Loaf of bread */}
-            <path d="M12 34c0-8.8 9-15 20-15s20 6.2 20 15c0 1.9-1.6 3-3.6 3H15.6C13.6 37 12 35.9 12 34Z" />
-            <path d="M15 37v10.5C15 50 17 52 19.5 52h25c2.5 0 4.5-2 4.5-4.5V37" />
-            <path d="M26 25l-3 7M36 24l-3 8M46 25l-3 7" />
-          </svg>
-        </div>
-      ) : (
-        // Resized for the card (owners upload full-size phone photos in Pilot Light); a broken one falls back to the loaf.
+    <div className="relative flex aspect-square w-full items-center justify-center overflow-hidden bg-sage-soft">
+      {product.imageUrl && !failed ? (
         <Image
-          src={product.imageUrl!}
+          src={product.imageUrl}
           alt={product.name}
           fill
           sizes="(min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw"
@@ -47,161 +28,117 @@ function ProductImage({ product, eager }: { product: Product; eager: boolean }) 
           loading={eager ? "eager" : "lazy"}
           onError={() => setFailed(true)}
         />
+      ) : (
+        <span className="text-sage-deep/70">
+          <Icon name="loaf" size={72} line={2.5} />
+        </span>
       )}
     </div>
   );
 }
 
-export default function ProductCard({ product, eager = false }: { product: Product; eager?: boolean }) {
-  const { enriched, add, setQty, limitUsed } = useCart();
+export default function ProductCard({ product, eager }: { product: Product; eager: boolean }) {
+  const { enriched, setQty, isFull } = useCart();
   const orderable = isOrderable(product);
-  // Products with a pack price get a size dropdown; the rest sell as they are.
   const options = packOptions(product);
   const [pack, setPack] = useState<PackSize | null>(null);
   const option = options.find((o) => o.size === pack) ?? options[0];
-  // The card counts this size whether pre-sliced or not (slicing is chosen in the cart); it adds them unsliced, and
-  // takes one off the unsliced line first.
   const lines = enriched.filter((i) => i.productId === product.id && i.pack === option.size);
   const inCart = lines.reduce((n, i) => n + i.qty, 0);
-  const takeFrom = lines.find((i) => !i.sliced) ?? lines[0];
-  // Another of this size wouldn't fit in the most left on any one day.
-  const atLimit = limitUsed(product.id) + option.limitUnits > product.remaining;
+  const slicedInCart = lines.find((i) => i.sliced)?.qty ?? 0;
+  const full = isFull(product.id, option);
   const name = packName(product, option.size);
+  // It counts this size pre-sliced or not (that's chosen in the cart), adds it unsliced, and takes off the unsliced ones first.
+  const setInCart = (count: number) => {
+    const line = { productId: product.id, pack: option.size };
+    setQty({ ...line, sliced: false }, count - slicedInCart);
+    if (count < slicedInCart) setQty({ ...line, sliced: true }, count);
+  };
 
-  // "Add" swaps to the −/+ stepper and back, which would drop keyboard focus on
-  // the page: keep it on the button that took the Add button's place.
+  // "Add" and the − + take each other's place: the cursor goes along.
   const addRef = useRef<HTMLButtonElement>(null);
-  const minusRef = useRef<HTMLButtonElement>(null);
-  const plusRef = useRef<HTMLButtonElement>(null);
-  const refocus = useRef<"add" | "stepper" | null>(null);
+  const lessRef = useRef<HTMLButtonElement>(null);
+  const moreRef = useRef<HTMLButtonElement>(null);
+  const refocus = useRef(false);
   useEffect(() => {
-    const target = refocus.current;
-    if (!target) return;
-    refocus.current = null;
-    if (target === "add") addRef.current?.focus();
-    else (plusRef.current && !plusRef.current.disabled ? plusRef.current : minusRef.current)?.focus();
+    if (!refocus.current) return;
+    refocus.current = false;
+    [addRef, moreRef, lessRef].find((r) => r.current && !r.current.disabled)?.current?.focus();
   }, [inCart]);
 
   return (
-    <div
-      className="flex flex-col rounded-2xl overflow-hidden bg-white shadow-sm transition-all"
-      style={{ border: "1px solid var(--border)" }}
-    >
-      {/* Sold out: the photo fades, the words stay readable */}
+    <Card className="flex flex-col overflow-hidden">
       <div className="relative">
-        <div style={{ opacity: orderable ? 1 : 0.6 }}>
+        <div className={orderable ? "" : "opacity-60"}>
           <ProductImage product={product} eager={eager} />
         </div>
-        {!orderable && (
-          <span
-            className="absolute top-3 right-3 px-3 py-1 rounded-full text-xs font-semibold text-white"
-            style={{ backgroundColor: "var(--charcoal)", fontFamily: "var(--font-quicksand), sans-serif" }}
-          >
-            Sold out
-          </span>
-        )}
+        {!orderable && <span className="absolute top-3 right-3 rounded-full bg-charcoal px-3 py-1 font-brand text-xs font-semibold text-surface">Sold out</span>}
       </div>
 
-      <div className="flex flex-col flex-1 p-5">
-        <h3 className="text-xl mb-1" style={{ color: "var(--charcoal)" }}>
+      <div className="flex flex-1 flex-col p-5">
+        <Title as="h3" look="product">
           {product.name}
-        </h3>
-        <p className="text-sm leading-relaxed mb-4 flex-1" style={{ color: "var(--text-light)" }}>
-          {product.description}
-        </p>
+        </Title>
+        <p className="mb-4 flex-1 text-sm leading-relaxed text-muted">{product.description}</p>
 
         {options.length > 1 && (
-          <label className="block mb-4">
-            <span className="block text-sm font-semibold mb-1" style={{ color: "var(--charcoal)" }}>
-              Size
-            </span>
-            <select
-              value={option.size ?? ""}
-              onChange={(e) => setPack(asPackSize(Number(e.target.value)))}
+          <div className="mb-4">
+            <ChoiceBox
+              label="Size"
+              name="size"
               disabled={!orderable}
-              className="w-full rounded-lg px-3 py-2.5 text-base bg-white"
-              style={{ border: "1px solid var(--field-border)", color: "var(--charcoal)" }}
-            >
-              {options.map((o) => (
-                <option key={o.label} value={o.size ?? ""}>
-                  {o.label} — {formatCents(o.priceCents)}
-                </option>
-              ))}
-            </select>
-          </label>
+              options={options.map((o) => ({ value: String(o.size ?? ""), label: `${o.label} — ${formatCents(o.priceCents)}` }))}
+              value={String(option.size ?? "")}
+              onChange={(size) => setPack(asPackSize(Number(size)))}
+            />
+          </div>
         )}
 
-        <div className="flex items-center justify-between mt-auto">
-          <span
-            className="text-lg font-semibold"
-            style={{ fontFamily: "var(--font-quicksand), sans-serif", color: "var(--sage-text)" }}
-          >
-            {formatCents(option.priceCents)}
-          </span>
-          {/* Says the new count aloud as things are added or taken off */}
+        <div className="flex items-center justify-between">
+          <span className="font-brand text-lg font-semibold text-sage-text">{formatCents(option.priceCents)}</span>
           <span className="sr-only" aria-live="polite">
             {inCart > 0 ? `${inCart} ${name} in your cart` : ""}
           </span>
 
           {!orderable ? (
-            <span className="text-sm" style={{ color: "var(--text-light)" }}>
-              Unavailable
-            </span>
+            <span className="text-sm text-muted">Unavailable</span>
           ) : inCart === 0 ? (
-            <button
+            <Button
+              kind="small"
               ref={addRef}
               onClick={() => {
-                refocus.current = "stepper";
-                add(product.id, option.size, false);
+                refocus.current = true;
+                setInCart(1);
               }}
-              disabled={atLimit}
-              className="btn-primary"
-              style={{ padding: "0.55rem 1.4rem", fontSize: "0.95rem", opacity: atLimit ? 0.5 : 1, cursor: atLimit ? "not-allowed" : "pointer" }}
+              disabled={full}
+              aria-label={`Add ${name}`}
             >
               Add
-            </button>
+            </Button>
           ) : (
-            <div
-              className="flex items-center gap-3 rounded-full px-2 py-1"
-              style={{ border: "1px solid var(--border)", backgroundColor: "var(--cream)" }}
-            >
-              <button
-                ref={minusRef}
-                onClick={() => {
-                  if (inCart === 1) refocus.current = "add";
-                  if (takeFrom) setQty(product.id, option.size, takeFrom.sliced, takeFrom.qty - 1);
+            // As high as "Add", so the card doesn't move when they change places.
+            <div className="-my-px">
+              <Stepper
+                count={inCart}
+                name={name}
+                full={full}
+                lessRef={lessRef}
+                moreRef={moreRef}
+                onChange={(count) => {
+                  if (count === 0) refocus.current = true;
+                  setInCart(count);
                 }}
-                aria-label={`Remove one ${name}`}
-                className="w-8 h-8 rounded-full flex items-center justify-center text-lg leading-none transition-colors"
-                style={{ color: "var(--sage-deep)" }}
-              >
-                −
-              </button>
-              <span className="w-5 text-center font-semibold" style={{ color: "var(--charcoal)" }}>
-                {inCart}
-              </span>
-              <button
-                ref={plusRef}
-                onClick={() => add(product.id, option.size, false)}
-                disabled={atLimit}
-                aria-label={`Add one ${name}`}
-                className="w-8 h-8 rounded-full flex items-center justify-center text-lg leading-none transition-colors"
-                style={{ color: atLimit ? "var(--border)" : "var(--sage-deep)", cursor: atLimit ? "not-allowed" : "pointer" }}
-              >
-                +
-              </button>
+              />
             </div>
           )}
         </div>
 
-        {orderable && atLimit && (
-          <p className="text-xs mt-2 text-right" style={{ color: "var(--gold-ink)" }}>
-            {product.remaining > limitUsed(product.id)
-              ? `Not enough left on any one day for a ${option.label}`
-              : "That’s the most we can bake for one day"}
-          </p>
+        {orderable && (
+          <div className="text-right">
+            <WhyFull product={product} option={option} />
+          </div>
         )}
       </div>
-    </div>
+    </Card>
   );
 }

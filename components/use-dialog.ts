@@ -1,17 +1,9 @@
 import { useEffect, useRef } from 'react';
 
 /**
- * Accessible overlay behavior, shared by the phone menu, the cart drawer and the
- * photo zoom. While `open`:
- *   - moves keyboard focus into the overlay (its first focusable element),
- *   - traps Tab / Shift+Tab inside it,
- *   - closes on Escape,
- *   - locks body scroll,
- * and on close restores focus to whatever was focused before it opened (the
- * button that opened it). `ref` points at the overlay container; `onClose` is
- * kept in a ref so the effect isn't re-run (and focus isn't yanked) on re-renders.
- * `toggleRef` is for a menu button that stays on screen as the close (X) button
- * while the overlay is open: it joins the Tab loop so keyboard users can reach it.
+ * What anything over the page does while it's open: the cursor goes into it and stays there, Escape closes it, the page
+ * behind stands still, and closed, the cursor goes back to what opened it.
+ * `toggleRef`: a menu button that stays on screen as the × joins the Tab loop.
  */
 export function useDialog(
   open: boolean,
@@ -53,21 +45,30 @@ export function useDialog(
       if (items.length === 0) return;
       const first = items[0];
       const last = items[items.length - 1];
-      if (e.shiftKey && document.activeElement === first) {
+      // Outside too: what had the cursor may be gone (a "Back" on the first step).
+      const isOutside = !items.includes(document.activeElement as HTMLElement);
+      if (e.shiftKey && (isOutside || document.activeElement === first)) {
         e.preventDefault();
         last.focus();
-      } else if (!e.shiftKey && document.activeElement === last) {
+      } else if (!e.shiftKey && (isOutside || document.activeElement === last)) {
         e.preventDefault();
         first.focus();
       }
     };
 
+    // A phone turned sideways can swap the menu for the header's links: a menu nobody sees mustn't hold the page still
+    const onResize = () => {
+      if (!node?.getClientRects().length) onCloseRef.current();
+    };
+
     document.addEventListener('keydown', onKey);
+    window.addEventListener('resize', onResize);
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
 
     return () => {
       document.removeEventListener('keydown', onKey);
+      window.removeEventListener('resize', onResize);
       document.body.style.overflow = prevOverflow;
       previouslyFocused?.focus?.();
     };

@@ -8,13 +8,13 @@
 // is that member's, with their name, their records and their own choice of chat; that's signed too, so a visitor
 // can't open another member's.
 
-import { isAddonOn } from "./addons";
+import { isAddonKnownOn } from "./addons";
 import { pilotLight, siteSecret } from "./config";
 import { memberWidgetKey, widgetKey } from "./signature";
 
 export async function LenaForCustomers({ member }: { member?: string } = {}) {
   const target = pilotLight();
-  if (!target || !(await isAddonOn("lena_customers"))) return null;
+  if (!target || !(await isAddonKnownOn("lena_customers"))) return null;
   return (
     <script
       src={`${target.url}/embed/lena.js`}

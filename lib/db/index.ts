@@ -1,6 +1,4 @@
-// Drizzle database client (server-only), as on Kindling's other sites: Neon's
-// serverless Pool so transactions work. DATABASE_URL is the store's database
-// (the pooled connection string).
+// Neon's Pool rather than its simpler client, because a checkout needs transactions.
 
 import "server-only";
 import { drizzle } from "drizzle-orm/neon-serverless";
@@ -19,5 +17,4 @@ if (!connectionString) {
 
 const pool = new Pool({ connectionString });
 
-/** The shared Drizzle client. */
 export const db = drizzle(pool, { schema });

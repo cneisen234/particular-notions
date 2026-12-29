@@ -21,7 +21,7 @@
 // plain links stay under "Explore" and each category is its own column, headed
 // by its name, with all its links always showing (no buttons in a footer).
 
-import { isAddonOn } from "./addons";
+import { isAddonKnownOn } from "./addons";
 
 /** Most links a menu shows before it groups into categories. */
 export const NAV_LIMIT = 6;
@@ -88,7 +88,7 @@ export function groupFooter(links: SiteNavLink[]): SiteFooterColumn[] {
  * (links and categories), `footer` the footer's link columns.
  */
 export async function getSiteNav(all: SiteNavLink[]): Promise<{ links: SiteNavLink[]; items: SiteNavItem[]; footer: SiteFooterColumn[] }> {
-  const on = await Promise.all(all.map((l) => (l.addon ? isAddonOn(l.addon) : true)));
+  const on = await Promise.all(all.map((l) => (l.addon ? isAddonKnownOn(l.addon) : true)));
   const links = all.filter((_, i) => on[i]);
   return { links, items: groupNav(links), footer: groupFooter(links) };
 }

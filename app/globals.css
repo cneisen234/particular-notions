@@ -1,36 +1,33 @@
 @import "tailwindcss";
 
 :root {
-  /* Megan's Sourdough brand colors, pulled from the logos */
+  /* Megan's Sourdough brand colors, pulled from the logos. lib/colors.ts repeats some for the emails: change one, change both. */
   --sage: #9cb5a3;          /* the fox / sprig sage */
   --sage-deep: #6f8c78;     /* darker sage for text + accents */
   --sage-soft: #cddccf;     /* pale sage wash */
+  --sage-wash: rgba(156, 181, 163, 0.18);
+  --sage-mist: rgba(156, 181, 163, 0.14);   /* under the chosen one of two */
+  --sage-press: rgba(156, 181, 163, 0.36);  /* an open day under the pointer */
   --gold: #cba96a;          /* the oval gold */
   --gold-deep: #b8945a;     /* richer gold for hovers */
   --gold-soft: #e7d6ad;     /* pale gold wash */
+  --gold-pale: #f5ecd4;     /* the page you're on, in the phone menu: 3.1:1 on the sage (large text) */
   --cream: #f8f4eb;         /* warm cream background */
   --white: #ffffff;
   --charcoal: #403a32;      /* warm charcoal text */
-  --text-light: #6e665a;    /* muted body text (4.5:1 even on the darkest bakery-pattern specks) */
+  --text-muted: #6e665a;    /* muted body text (4.5:1 even on the darkest bakery-pattern specks) */
   --border: #e8e0d1;        /* hairlines + dividers (decorative) */
   --field-border: #9a9083;  /* form field + choice outlines: 3:1 on white, so the field reads as a field */
+  --error: #b3261e;         /* what's wrong, at its box */
 
   /* Text-only shades of the logo's sage + gold, for small text on cream, the
      bakery pattern and white (AA 4.5:1). The brand fills stay as they are. */
   --sage-text: #536d5b;
   --gold-ink: #8a6a35;
 
-  /* Semantic tokens */
-  --color-primary: var(--sage-deep);
-  --color-accent: var(--gold);
-  --color-background: var(--cream);
-  --color-surface: var(--white);
-  --color-text: var(--charcoal);
-
   /* A touch deeper than --sage-deep, so white on it reads 4.7:1 (white on
      --sage-deep is 3.7:1): the sage buttons' fill. Also large sage headings. */
   --sage-ink: #5f7a67;
-  --text-muted: #6e665a;
 
   /* Kindling site conventions: theme (docs/site-conventions.md, in Pilot Light) */
   --background: var(--cream);
@@ -42,14 +39,22 @@
   --font-body: var(--font-nunito);
   --font-heading: var(--font-cormorant);
 
-  /* style */
   --outline: var(--border);
   --outline-width: 1px;
   --radius: 16px;
   --radius-field: 8px;
+  --radius-frame: 28px;
+  --radius-photo: 20px;
   --radius-button: 9999px;
   --shadow: 0 2px 10px rgba(64, 58, 50, 0.08);
   --shadow-button: 0 2px 10px rgba(111, 140, 120, 0.25);
+  --shadow-lift: 0 8px 18px rgba(111, 140, 120, 0.35);
+  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.1), 0 1px 2px -1px rgba(0, 0, 0, 0.1);
+  --shadow-raised: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -4px rgba(0, 0, 0, 0.1);
+  --shadow-drawer: -8px 0 30px rgba(0, 0, 0, 0.12);
+  --shadow-logo: 0 1px 6px rgba(0, 0, 0, 0.08);
+  --shadow-float: 0 8px 22px rgba(111, 140, 120, 0.4);
+  --shadow-frame: 0 22px 45px -22px rgba(111, 140, 120, 0.55);
   --brand-soft: var(--sage-soft);
   --brand-soft-foreground: var(--charcoal);
 }
@@ -57,9 +62,23 @@
 @theme inline {
   --color-background: var(--cream);
   --color-foreground: var(--charcoal);
-  /* next/font variables, wired up in layout.tsx */
+  --color-surface: var(--white);
+  --color-cream: var(--cream);
+  --color-charcoal: var(--charcoal);
+  --color-muted: var(--text-muted);
+  --color-border: var(--border);
+  --color-error: var(--error);
+  --color-sage: var(--sage);
+  --color-sage-soft: var(--sage-soft);
+  --color-sage-deep: var(--sage-deep);
+  --color-sage-text: var(--sage-text);
+  --color-sage-ink: var(--sage-ink);
+  --color-gold: var(--gold);
+  --color-gold-soft: var(--gold-soft);
+  --color-gold-deep: var(--gold-deep);
+  --color-gold-ink: var(--gold-ink);
   --font-serif: var(--font-cormorant);
-  --font-rounded: var(--font-quicksand);
+  --font-brand: var(--font-quicksand);
   --font-body: var(--font-nunito);
 }
 
@@ -68,7 +87,8 @@
    home page's ordering box). Scrolls with the page (default attachment) and
    tiles down the full height. */
 body,
-.bakery-bg {
+.bakery-bg,
+.card-bakery {
   background-color: var(--cream);
   background-image:
     linear-gradient(rgba(248, 244, 235, 0.45), rgba(248, 244, 235, 0.62)),
@@ -79,81 +99,270 @@ body,
   background-position: top left, top center;
 }
 
-body {
-  color: var(--charcoal);
-  font-family: var(--font-nunito), ui-sans-serif, system-ui, sans-serif;
-  -webkit-font-smoothing: antialiased;
-}
+@layer base {
+  body {
+    color: var(--charcoal);
+    font-family: var(--font-nunito), ui-sans-serif, system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
 
-h1, h2, h3, h4, h5, h6 {
-  font-family: var(--font-cormorant), Georgia, serif;
-  color: var(--charcoal);
-  letter-spacing: 0.01em;
-}
-
-/* Rounded display face for the brand name + eyebrow labels */
-.font-brand {
-  font-family: var(--font-quicksand), ui-sans-serif, sans-serif;
-}
-
-/* Small caps eyebrow label above section headings */
-.eyebrow {
-  font-family: var(--font-quicksand), sans-serif;
-  text-transform: uppercase;
-  letter-spacing: 0.22em;
-  font-size: 0.78rem;
-  font-weight: 600;
-  color: var(--sage-text);
-}
-
-.section-padding {
-  padding: 6rem 1rem;
-}
-
-@media (max-width: 768px) {
-  .section-padding {
-    padding: 4rem 1rem;
+  h1, h2, h3, h4, h5, h6 {
+    font-family: var(--font-cormorant), Georgia, serif;
+    color: var(--charcoal);
+    letter-spacing: 0.01em;
   }
 }
 
-/* Buttons */
-/* Sage fill is --sage-ink (white 4.7:1): dark text can't reach 4.5:1 on this
-   mid sage, so the fill takes the buttons' former hover shade instead. */
-.btn-primary {
-  background-color: var(--sage-ink);
-  color: white;
-  padding: 0.9rem 2.25rem;
-  border-radius: 9999px;
-  font-family: var(--font-quicksand), sans-serif;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  transition: all 0.3s ease;
-  display: inline-block;
-  box-shadow: 0 2px 10px rgba(111, 140, 120, 0.25);
-}
-.btn-primary:hover {
-  background-color: var(--sage-text);
-  transform: translateY(-2px);
-  box-shadow: 0 8px 18px rgba(111, 140, 120, 0.35);
-}
+@layer components {
+  .eyebrow {
+    font-family: var(--font-quicksand), sans-serif;
+    text-transform: uppercase;
+    letter-spacing: 0.22em;
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--sage-text);
+  }
 
-/* Charcoal on the logo gold reads 5.0:1 (white was 2.2:1). The hover keeps the
-   gold: charcoal on --gold-deep would drop under 4.5:1. */
-.btn-gold {
-  background-color: var(--gold);
-  color: var(--charcoal);
-  padding: 0.9rem 2.25rem;
-  border-radius: 9999px;
-  font-family: var(--font-quicksand), sans-serif;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  transition: all 0.3s ease;
-  display: inline-block;
-  box-shadow: 0 2px 10px rgba(203, 169, 106, 0.3);
-}
-.btn-gold:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 8px 18px rgba(203, 169, 106, 0.4);
+  .section-padding {
+    padding: 6rem 1rem;
+  }
+
+  @media (max-width: 768px) {
+    .section-padding {
+      padding: 4rem 1rem;
+    }
+  }
+
+  /* Buttons. Sage's fill is --sage-ink (white 4.7:1); charcoal on the logo's gold reads 5:1, so gold keeps its shade on hover. */
+  .btn-primary,
+  .btn-gold,
+  .btn-cream {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    max-width: 100%;
+    padding: var(--button-padding, 0.9rem 2.25rem);
+    font-size: var(--button-text, 1rem);
+    border-radius: var(--radius-button);
+    font-family: var(--font-quicksand), sans-serif;
+    font-weight: 600;
+    letter-spacing: var(--button-spacing, 0.02em);
+    line-height: var(--button-line, 1.5);
+    text-align: center;
+    overflow-wrap: anywhere;
+    box-shadow: var(--button-shadow, var(--shadow-button));
+    transition: background-color 0.3s ease, transform 0.3s ease, box-shadow 0.3s ease;
+  }
+  .btn-primary {
+    background-color: var(--sage-ink);
+    color: var(--white);
+  }
+  .btn-gold {
+    --button-shadow: 0 2px 10px rgba(203, 169, 106, 0.3);
+    --button-lift: 0 8px 18px rgba(203, 169, 106, 0.4);
+    background-color: var(--gold);
+    color: var(--charcoal);
+  }
+  .btn-cream {
+    --button-padding: 1rem 1.5rem;
+    --button-text: 1.125rem;
+    --button-line: 1.5556;
+    --button-spacing: normal;
+    --button-shadow: none;
+    --button-lift: none;
+    --button-rise: 0;
+    background-color: var(--cream);
+    color: var(--sage-text);
+  }
+  .btn-small {
+    --button-padding: 0.55rem 1.4rem;
+    --button-text: 0.95rem;
+  }
+  /* The one that stays in the corner of the page. */
+  .btn-floating {
+    --button-padding: 0.75rem 1.25rem;
+    --button-spacing: normal;
+    --button-shadow: var(--shadow-float);
+    --button-lift: var(--shadow-float);
+    --button-rise: 0;
+  }
+  /* What it says is long, and may take two lines. */
+  .btn-long { --button-line: 1.25; }
+  .btn-primary:hover { background-color: var(--sage-text); }
+  .btn-primary:hover,
+  .btn-gold:hover,
+  .btn-cream:hover {
+    transform: translateY(var(--button-rise, -2px));
+    box-shadow: var(--button-lift, var(--shadow-lift));
+  }
+  :is(.btn-primary, .btn-gold):is(:disabled, [aria-disabled="true"]) {
+    opacity: 0.6;
+    transform: none;
+    cursor: not-allowed;
+  }
+
+  /* A bigger area to press than what's drawn. */
+  .tap { position: relative; }
+  .tap::after {
+    content: "";
+    position: absolute;
+    inset: -0.25rem 0;
+  }
+
+  .text-btn {
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+  .text-btn-sage,
+  .text-btn-plain {
+    font-weight: 600;
+    color: var(--sage-text);
+  }
+  .text-btn-sage { font-size: 0.875rem; text-decoration: underline; text-underline-offset: 2px; }
+  .text-btn-quiet { font-size: 0.875rem; color: var(--text-muted); text-decoration: underline; }
+  .text-btn-plain:hover { text-decoration: underline; }
+
+  /* A round button with a sign in it (×, −, ‹), drawn as big as its option says. What can be pressed is 44px. */
+  .icon-btn {
+    position: relative;
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    border-radius: 9999px;
+    font-size: 1.25rem;
+    line-height: 1;
+    color: var(--charcoal);
+    transition: background-color 0.2s ease;
+  }
+  .icon-btn::after {
+    content: "";
+    position: absolute;
+    inset: calc((100% - 2.75rem) / 2);
+  }
+  .icon-btn-plain:hover:not(:disabled),
+  .icon-btn-wash { background-color: var(--sage-wash); }
+  .icon-btn-sage { background-color: var(--sage-deep); color: var(--cream); }
+  .icon-btn-glass { background-color: rgba(255, 255, 255, 0.16); color: var(--white); }
+  .icon-btn-sign { font-size: 1.125rem; color: var(--sage-deep); }
+  .icon-btn:disabled {
+    color: var(--border);
+    cursor: not-allowed;
+  }
+
+  /* Something in its own frame: on white, on cream, or on the bakery pattern. */
+  .card,
+  .card-cream,
+  .card-bakery {
+    border-radius: var(--card-corner, var(--radius));
+    box-shadow: var(--card-shadow, var(--shadow-card));
+  }
+  .card,
+  .card-bakery { border: var(--card-line, var(--outline-width) solid var(--outline)); }
+  .card { background-color: var(--surface); }
+  .card-cream { background-color: var(--cream); }
+  /* Beside one of those: rounder, for one that stands alone; lifted off the page; or flat, among others in a form. */
+  .card-big { --card-corner: 1.5rem; }
+  .card-raised {
+    --card-line: none;
+    --card-shadow: var(--shadow-raised);
+  }
+  .card-flat { --card-shadow: none; }
+  /* Something to know, inside a card. */
+  .note {
+    padding: var(--note-padding, 1rem);
+    border-radius: var(--note-corner, var(--radius-field));
+    background-color: var(--cream);
+  }
+  .note-big {
+    --note-padding: 1.25rem;
+    --note-corner: 0.75rem;
+  }
+
+  .box {
+    width: 100%;
+    padding: 0.625rem 0.75rem;
+    border: 1px solid var(--field-border);
+    border-radius: var(--radius-field);
+    background-color: var(--surface);
+    color: var(--charcoal);
+    font-size: 1rem;
+  }
+  input.box:read-only { background-color: var(--cream); }
+  .box[autocapitalize="characters"] { text-transform: uppercase; }
+  .box[aria-invalid="true"] { border-color: var(--error); }
+  .problem {
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--error);
+    outline: none;
+  }
+
+  /* One of two or three ways, as a big button: the chosen one has a heavier ring, not only another color. */
+  .choice {
+    min-width: 0;
+    overflow-wrap: break-word;
+    padding: 0.75rem 1rem;
+    border: 2px solid var(--field-border);
+    border-radius: 0.75rem;
+    background-color: var(--surface);
+    font-family: var(--font-quicksand), sans-serif;
+    font-weight: 600;
+    text-align: center;
+    transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+  }
+  .choice[aria-pressed="true"] {
+    border-color: var(--sage-ink);
+    background-color: var(--sage-mist);
+    box-shadow: inset 0 0 0 1px var(--sage-ink);
+  }
+
+  /* The phone menu's glow: gold from the top right, sage from the bottom left. */
+  .menu-glow::before,
+  .menu-glow::after {
+    content: "";
+    position: absolute;
+    border-radius: 9999px;
+    filter: blur(64px);
+  }
+  .menu-glow::before {
+    top: 0;
+    right: 0;
+    width: 500px;
+    height: 500px;
+    background: radial-gradient(circle, var(--gold) 0%, transparent 70%);
+    opacity: 0.25;
+    transform: translate(30%, -30%);
+  }
+  .menu-glow::after {
+    bottom: 0;
+    left: 0;
+    width: 400px;
+    height: 400px;
+    background: radial-gradient(circle, var(--sage-soft) 0%, transparent 70%);
+    opacity: 0.2;
+    transform: translate(-30%, 30%);
+  }
+
+  .stepper {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.25rem 0.5rem;
+    border: 1px solid var(--border);
+    border-radius: 9999px;
+  }
+  /* Bigger to press than it looks: its padding goes over the room beside it. */
+  .stepper-count {
+    box-sizing: content-box;
+    min-width: 1.25rem;
+    margin: 0 -0.375rem;
+    padding: 0.125rem 0.375rem;
+    border-radius: var(--radius-field);
+    font-weight: 600;
+    text-align: center;
+  }
 }
 
 /* Tailwind v4's reset drops the pointer cursor on buttons — restore it site-wide.
@@ -164,10 +373,8 @@ button:not(:disabled),
   cursor: pointer;
 }
 
-/* ---- Keyboard focus (WCAG 2.4.7): the date picker's sage ring on EVERY
-   focusable element, form fields included (they had focus:outline-none with
-   nothing in its place). Sage-ink holds 3:1+ on white, cream and the bakery
-   pattern; the sage phone menu and the dark photo zoom flip it to cream. ---- */
+/* Keyboard focus (WCAG 2.4.7). Sage-ink holds 3:1 on white, cream and the bakery pattern; the sage phone menu and the
+   dark photo zoom flip it to cream. */
 a[href]:focus-visible,
 button:focus-visible,
 input:focus-visible,
@@ -177,6 +384,8 @@ summary:focus-visible,
 [tabindex]:not([tabindex="-1"]):focus-visible {
   outline: 2px solid var(--sage-ink);
   outline-offset: 2px;
+  /* The outline is there at once: fading in, it would start as white on white. */
+  transition-property: background-color, border-color, box-shadow, color, transform;
 }
 .nav-overlay a:focus-visible,
 .nav-overlay button:focus-visible,
@@ -217,16 +426,18 @@ main:focus { outline: none; } /* no box when the skip link lands focus on <main>
    the chosen day is solid --sage-ink (white on it 4.7:1), booked-up days are
    struck through, and days outside the booking window are muted. */
 .cal-day {
+  font-size: var(--day-text, 0.95rem);
   font-family: var(--font-quicksand), sans-serif;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
+.cal-example { --day-text: 0.7rem; }
 .cal-day[data-status="available"] {
-  background-color: rgba(156, 181, 163, 0.18);
+  background-color: var(--sage-wash);
   color: var(--charcoal);
 }
 .cal-day[data-status="available"]:hover {
-  background-color: rgba(156, 181, 163, 0.36);
+  background-color: var(--sage-press);
 }
 .cal-day[data-selected],
 .cal-day[data-selected]:hover {
@@ -243,7 +454,7 @@ main:focus { outline: none; } /* no box when the skip link lands focus on <main>
   cursor: not-allowed;
 }
 .cal-day[data-status="closed"] {
-  color: var(--text-light);
+  color: var(--text-muted);
   font-weight: 500;
   opacity: 0.45;
 }
@@ -253,28 +464,6 @@ main:focus { outline: none; } /* no box when the skip link lands focus on <main>
 .cal-day[data-selected] .cal-today {
   background-color: var(--white);
 }
-.cal-nav {
-  color: var(--charcoal);
-}
-.cal-nav:hover:not(:disabled) {
-  background-color: rgba(156, 181, 163, 0.18);
-}
-.cal-nav:disabled {
-  color: var(--border);
-}
-.cal-day:focus-visible,
-.cal-nav:focus-visible,
-.cal-link:focus-visible {
-  outline: 2px solid var(--sage-ink);
-  outline-offset: 2px;
-}
-@media (prefers-reduced-motion: reduce) {
-  .cal-day,
-  .cal-nav {
-    transition: none;
-  }
-}
-
 /* The pre-slice switch on a cart line (components/order/SliceSwitch.tsx): a sage
    track with a white knob; on, the track is --sage-ink with the knob slid over. */
 .switch-track {
@@ -307,19 +496,6 @@ main:focus { outline: none; } /* no box when the skip link lands focus on <main>
 [aria-checked="true"] > .switch-track::after {
   transform: translateX(1rem);
 }
-.switch:focus-visible {
-  outline: 2px solid var(--sage-ink);
-  outline-offset: 3px;
-  border-radius: 9999px;
-}
-@media (prefers-reduced-motion: reduce) {
-  .switch-track,
-  .switch-track::after {
-    transition: none;
-  }
-}
-
-/* A soft decorative divider (little sage diamond, like the logo sparkles) */
 .divider-sparkle {
   width: 6rem;
   height: 1px;
@@ -338,21 +514,18 @@ main:focus { outline: none; } /* no box when the skip link lands focus on <main>
   padding: 0 0.5rem;
 }
 
-/* Lightbox overlay fade-in */
 @keyframes fadeIn {
   from { opacity: 0; }
   to { opacity: 1; }
 }
 .lightbox-in { animation: fadeIn 0.2s ease both; }
 
-/* Staggered link entrance for the full-screen nav overlay */
 @keyframes fadeInUp {
   from { opacity: 0; transform: translateY(18px); }
   to { opacity: 1; transform: translateY(0); }
 }
 .fade-in-up { animation: fadeInUp 0.5s ease both; }
 
-/* Gentle fade-in used on hero content */
 @keyframes fadeUp {
   from { opacity: 0; transform: translateY(12px); }
   to { opacity: 1; transform: translateY(0); }
@@ -360,7 +533,6 @@ main:focus { outline: none; } /* no box when the skip link lands focus on <main>
 .fade-in { animation: fadeUp 0.7s ease both; }
 .stagger-1 { animation-delay: 0.12s; }
 .stagger-2 { animation-delay: 0.24s; }
-.stagger-3 { animation-delay: 0.36s; }
 
 /* Visitors who turn motion off get none: entrances, the menu, the cart slide,
    button lifts and the FAQ all land in place instantly. */

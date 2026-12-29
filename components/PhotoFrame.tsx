@@ -1,10 +1,5 @@
-import React from 'react';
-
-/*
- * Branded photo frame for Megan's Sourdough.
- * A cream mat with a double gold border, soft sage shadow, corner sparkles,
- * and a small sage sprig emblem at the top — all pulled from the logo motifs.
- */
+import type { ReactNode } from "react";
+import Sparkle from "./Sparkle";
 
 function Sprig() {
   return (
@@ -21,63 +16,19 @@ function Sprig() {
   );
 }
 
-function Sparkle({ className, size = 14 }: { className: string; size?: number }) {
+/** A cream mat with a gold border, the logo's sprig on top and its sparkles at the corners. */
+export default function PhotoFrame({ children }: { children: ReactNode }) {
   return (
-    <span
-      className={`absolute select-none pointer-events-none leading-none ${className}`}
-      style={{ color: 'var(--gold)', fontSize: size }}
-      aria-hidden="true"
-    >
-      ✦
-    </span>
-  );
-}
-
-export default function PhotoFrame({
-  children,
-  className = '',
-}: {
-  children: React.ReactNode;
-  className?: string;
-}) {
-  return (
-    <div className={`relative ${className}`}>
-      {/* Mat */}
-      <div
-        className="relative rounded-[28px] p-2.5 sm:p-3"
-        style={{
-          background: 'linear-gradient(150deg, #ffffff 0%, var(--cream) 100%)',
-          border: '1px solid var(--gold-soft)',
-          boxShadow: '0 22px 45px -22px rgba(111, 140, 120, 0.55)',
-        }}
-      >
-        {/* Photo, clipped, with an inner gold hairline */}
-        <div
-          className="overflow-hidden rounded-[20px]"
-          style={{ boxShadow: 'inset 0 0 0 1.5px var(--gold)' }}
-        >
-          {children}
-        </div>
+    <div className="relative w-full max-w-sm">
+      <div className="relative rounded-(--radius-frame) border border-gold-soft bg-linear-150 from-surface to-cream p-2.5 shadow-(--shadow-frame) sm:p-3">
+        <div className="overflow-hidden rounded-(--radius-photo)">{children}</div>
       </div>
-
-      {/* Sprig emblem crowning the top */}
-      <div
-        className="absolute left-1/2 -translate-x-1/2 -top-4 flex items-center justify-center rounded-full"
-        style={{
-          width: 40,
-          height: 40,
-          backgroundColor: 'var(--cream)',
-          border: '1px solid var(--gold-soft)',
-          boxShadow: '0 4px 10px -4px rgba(111, 140, 120, 0.5)',
-        }}
-      >
+      <div className="absolute -top-4 left-1/2 flex h-10 w-10 -translate-x-1/2 items-center justify-center rounded-full border border-gold-soft bg-cream shadow-(--shadow)">
         <Sprig />
       </div>
-
-      {/* Corner sparkles, varied sizes like the logo scatter */}
-      <Sparkle className="-bottom-2 -left-2" size={16} />
-      <Sparkle className="-bottom-1 right-3" size={10} />
-      <Sparkle className="top-6 -right-2.5" size={13} />
+      <Sparkle at="-bottom-2 -left-2" size={16} />
+      <Sparkle at="-bottom-1 right-3" size={10} />
+      <Sparkle at="top-6 -right-2.5" size={13} />
     </div>
   );
 }

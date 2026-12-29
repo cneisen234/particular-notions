@@ -1,257 +1,165 @@
-// Server-side checkout. Prices and validates against the shop in the database
-// (never trusting client money), saves the order, charges the card via Square
-// Payments for card orders (cash orders are saved unpaid), then sends
-// notifications.
-//
-// Server-only.
+// Checkout: priced and checked against the shop in the database (never trusting the browser's money), saved, then
+// charged for card orders (cash orders are saved unpaid), then told to the shop and the customer.
 
 import "server-only";
-import { eq, sql } from "drizzle-orm";
+import { after } from "next/server";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { orderItems, orders, payments } from "@/lib/db/schema";
-import { square, locationId } from "@/lib/square";
-import { getShop, orderedOn } from "@/lib/shop";
-import { asPackSize, getProduct, isOrderable, packOption, type Shop } from "@/lib/inventory";
+import { squareAccount } from "@/lib/square";
+import { getShop, getShopConfig } from "@/lib/shop";
+import { asPackSize, cartUnits, getProduct, isOrderable, leftOn, packOption, shortOn, type Shop } from "@/lib/inventory";
 import { computeOrder, normalizeCode, type CartLine } from "@/lib/pricing";
 import { couponForCode } from "@/lib/coupons";
-import {
-  validateDeliveryAddress,
-  bookingWindow,
-  dayLabel,
-  isIsoDay,
-  orderLeadTimeHours,
-  isFulfillmentMethodAvailable,
-  isPaymentMethodAvailable,
-  type FulfillmentMethod,
-  type PaymentMethod,
-} from "@/lib/fulfillment";
-import { notifyNewOrder } from "@/lib/notifications";
-import { notifyChange } from "@/lib/pilot-light";
+import { dayLabel, isDay, SECOND } from "@/lib/dates";
+import { BAD_COUPON, joinList, orderProblems, typed, type OrderDetails } from "@/lib/details";
+import { bookingWindow, orderLeadTimeHours, paymentMethods, type FulfillmentMethod, type PaymentMethod } from "@/lib/fulfillment";
+import { notifyNewOrder, notifyUnclearPayment, type OrderNotice } from "@/lib/notifications";
+import { chargeWithSquare, notifyChange, type SquareCharge } from "@/lib/pilot-light";
 import { formatCents } from "@/lib/money";
+import type { Refused } from "@/lib/refuse";
 
-export type Customer = { name: string; email: string; phone?: string; note?: string };
-export type DeliveryAddress = {
-  line1: string;
-  line2?: string;
-  city: string;
-  state: string;
-  zip: string;
-};
+/** The database's name for "someone is ordering". */
+const ORDER_LOCK = 72_014_001;
+const START_OVER = "Refresh the page and place your order again.";
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
-export type CheckoutInput = {
+/** What the browser sends. Nothing in it is taken as true. */
+export type CheckoutInput = OrderDetails & {
+  /** The order's id: the same until it has a clear answer, so a second press is the same order. */
+  id: string;
   lines: CartLine[];
   method: FulfillmentMethod;
   payment: PaymentMethod;
-  customer: Customer;
-  address?: DeliveryAddress;
-  /** The pickup/delivery day the customer chose (YYYY-MM-DD). */
-  fulfillmentDate?: string;
-  /** Square card token (required for card payments). */
+  /** YYYY-MM-DD */
+  day: string;
+  /** The card, from Square's own form. */
   sourceId?: string;
-  /** A coupon code the customer entered, if any. */
-  couponCode?: string;
-};
-
-/** Validation failure the client can act on (paused / sold out / bad fields). */
-export class OrderError extends Error {
-  problems: string[];
-  soldOut: string[];
-  paused: boolean;
-  constructor(problems: string[], soldOut: string[] = [], paused = false) {
-    super(problems.join(" "));
-    this.name = "OrderError";
-    this.problems = problems;
-    this.soldOut = soldOut;
-    this.paused = paused;
-  }
-}
-
-/** Card charge failed. */
-export class PaymentError extends Error {
-  constructor(message = "Payment could not be processed.") {
-    super(message);
-    this.name = "PaymentError";
-  }
-}
-
-/**
- * Re-check the cart against the shop, the kill switch, and what's left of each
- * item's daily limit for the order's day (`left`: productId → count left that day;
- * `day`: that day's label, e.g. "Thursday, November 6").
- */
-export function validateOrder(shop: Shop, input: CheckoutInput, left: Map<string, number>, day: string): void {
-  const { config } = shop;
-  if (!config.acceptingOrders) {
-    throw new OrderError([config.pausedMessage], [], true);
-  }
-  if (!Array.isArray(input.lines) || input.lines.length === 0) {
-    throw new OrderError(["Your cart is empty."]);
-  }
-
-  const problems: string[] = [];
-  const soldOut: string[] = [];
-  // Each product's daily limit is shared by all its packs in the cart.
-  const used = new Map<string, number>();
-
-  for (const line of input.lines) {
-    const product = getProduct(shop, line.productId);
-    if (!product) {
-      problems.push("An item in your cart is no longer available.");
-      soldOut.push(line.productId);
-      continue;
-    }
-    if (!Number.isInteger(line.qty) || line.qty <= 0) {
-      problems.push(`Invalid quantity for ${product.name}.`);
-      continue;
-    }
-    const option = packOption(product, asPackSize(line.pack));
-    if (!option || (line.pack != null && option.size === null)) {
-      problems.push(`${product.name} isn't sold in that size.`);
-      soldOut.push(product.id);
-      continue;
-    }
-    // Slicing that was switched off for the product since it went in the cart: never charged, never sliced unasked.
-    if (line.sliced === true && !product.canSlice) {
-      problems.push(`${product.name} can't be pre-sliced anymore. Please turn that off in your cart.`);
-      continue;
-    }
-    used.set(product.id, (used.get(product.id) ?? 0) + option.limitUnits * line.qty);
-  }
-
-  for (const [id, units] of used) {
-    const product = getProduct(shop, id)!;
-    const remaining = left.get(id) ?? 0;
-    if (!isOrderable(product)) {
-      problems.push(`${product.name} is sold out.`);
-      soldOut.push(id);
-    } else if (remaining <= 0) {
-      problems.push(`${product.name} is booked up for ${day}. Please pick another day.`);
-      soldOut.push(id);
-    } else if (units > remaining) {
-      problems.push(`Only ${remaining} of ${product.name} left for ${day}. Please pick another day or take fewer.`);
-      soldOut.push(id);
-    }
-  }
-
-  if (!isFulfillmentMethodAvailable(input.method)) {
-    problems.push("That fulfillment method isn't available.");
-  }
-  if (input.method === "delivery") {
-    const a = input.address;
-    if (!a?.line1?.trim() || !a?.city?.trim() || !a?.state?.trim() || !a?.zip?.trim()) {
-      problems.push("Please enter your full delivery address.");
-    } else {
-      const r = validateDeliveryAddress(config, { city: a.city, state: a.state, zip: a.zip });
-      if (!r.ok) problems.push(r.reason);
-    }
-  }
-
-  if (!isPaymentMethodAvailable(config, input.payment)) {
-    problems.push("That payment method isn't available.");
-  }
-  if (input.payment === "card" && !input.sourceId) {
-    problems.push("Missing card details.");
-  }
-  if (!input.customer?.name?.trim() || !input.customer?.email?.trim()) {
-    problems.push("Please enter your name and email.");
-  }
-
-  if (problems.length > 0) {
-    throw new OrderError([...new Set(problems)], [...new Set(soldOut)]);
-  }
-}
-
-export type PlacedOrder = {
-  orderId: string;
-  method: FulfillmentMethod;
-  payment: PaymentMethod;
-  subtotalCents: number;
-  discountCents: number;
-  couponCode: string | null;
-  deliveryFeeCents: number;
-  cardSurchargeCents: number;
+  couponCode: string;
+  /** The total on the page when the button was pressed. Only compared, never charged. */
   totalCents: number;
-  scheduleLabel: string;
-  paymentId?: string;
 };
 
-function makeShortId(): string {
-  return crypto.randomUUID().replace(/-/g, "").slice(0, 8).toUpperCase();
+/** Nothing was saved or charged. */
+export class OrderRefused extends Error {
+  constructor(
+    message: string,
+    readonly more: Pick<Refused, "problems" | "refresh"> = {},
+  ) {
+    super(message);
+  }
 }
 
-/**
- * The customer's chosen day, if it's a real day inside the booking window. The
- * first day can move while they're checking out (the cutoff passes), so a day
- * that's now too early says which day is the earliest instead of moving theirs.
- */
-function checkDay(chosen: unknown, window: ReturnType<typeof bookingWindow>): string {
-  if (!isIsoDay(chosen)) throw new OrderError(["Please choose a pickup or delivery day."]);
-  if (chosen < window.first) {
-    throw new OrderError([`${dayLabel(chosen)} is no longer available — the earliest day for this order is now ${window.earliest.label}. Please pick a new day.`]);
+/** The money may have been taken. The same order sent again tells, and never charges twice. */
+export class PaymentUnclear extends Error {
+  constructor() {
+    super("We couldn't tell if your payment went through. Press the button again: you won't be charged twice. If it went through, you'll also get an email.");
   }
-  if (chosen > window.last) {
-    throw new OrderError([`We take orders up to ${dayLabel(window.last)}. Please pick an earlier day.`]);
-  }
-  return chosen;
 }
 
-/** One order saved at a time, so two orders can't both take the last of an item. */
-const ORDER_LOCK = 72_014_001;
+function readInput(body: Partial<Record<keyof CheckoutInput, unknown>>): CheckoutInput {
+  const text = (name: keyof CheckoutInput) => typed(body[name]);
+  if (!UUID.test(text("id"))) throw new OrderRefused(START_OVER, { refresh: true });
+  return {
+    id: text("id").toLowerCase(),
+    lines: (Array.isArray(body.lines) ? body.lines : []).map((l) => ({ productId: typed(l?.productId), pack: asPackSize(l?.pack), sliced: l?.sliced === true, qty: Number(l?.qty) })),
+    method: body.method === "delivery" ? "delivery" : "pickup",
+    payment: body.payment === "card" ? "card" : "cash",
+    day: text("day"),
+    sourceId: text("sourceId") || undefined,
+    couponCode: normalizeCode(text("couponCode")),
+    totalCents: Number(body.totalCents),
+    name: text("name"),
+    email: text("email").toLowerCase(),
+    phone: text("phone"),
+    note: text("note"),
+    line1: text("line1"),
+    line2: text("line2"),
+    city: text("city"),
+    zip: text("zip").slice(0, 5),
+  };
+}
 
-/** Validate, save, charge (card only), notify, and return the placed order. */
-export async function placeOrder(input: CheckoutInput): Promise<PlacedOrder> {
-  const now = new Date();
-  const shortId = makeShortId();
+/** Everything the page checked, checked again with the shop as it is now. */
+function checkOrder(shop: Shop, input: CheckoutInput, now: Date): void {
+  const { config } = shop;
+  if (!config.acceptingOrders) throw new OrderRefused(config.pausedMessage);
+  if (!input.lines.length) throw new OrderRefused("Your cart is empty.");
 
-  // Saved first (holding the item counts for the order's day), then charged.
-  const saved = await db.transaction(async (tx) => {
+  const wrong = new Set<string>();
+  const products = input.lines.flatMap((line) => {
+    const product = getProduct(shop, line.productId);
+    if (!product) wrong.add("Something in your cart isn't sold anymore. Please take it out.");
+    else if (!Number.isInteger(line.qty) || line.qty <= 0) wrong.add(`Choose an amount for ${product.name}.`);
+    else if (!isOrderable(product)) wrong.add(`${product.name} is sold out.`);
+    else if (!packOption(product, line.pack)) wrong.add(`${product.name} isn't sold in that size anymore.`);
+    // Switched off since it went in the cart: never charged for, never sliced unasked.
+    else if (line.sliced && !product.canSlice) wrong.add(`${product.name} can't be pre-sliced anymore. Please turn that off in your cart.`);
+    return product ?? [];
+  });
+  if (!paymentMethods(config).includes(input.payment)) wrong.add("Choose another way to pay.");
+  if (input.payment === "card" && !input.sourceId) wrong.add("Enter your card again.");
+  if (wrong.size) throw new OrderRefused([...wrong].join(" "));
+
+  const problems = orderProblems(config, input.method, input);
+  const { first, last } = bookingWindow(config, now, orderLeadTimeHours(config, products));
+  if (!isDay(input.day) || input.day < first || input.day > last) problems.day = "That day isn't open for this order anymore. Please pick another day.";
+  else {
+    const short = shortOn(shop, cartUnits(shop, input.lines), input.day).map((p) => `${p.name} (${leftOn(shop.booked, p, input.day)} left)`);
+    if (short.length) problems.day = `Not enough left for ${dayLabel(input.day)}: ${joinList(short)}. Please pick another day or take fewer.`;
+  }
+  if (Object.keys(problems).length) throw new OrderRefused("Some boxes need attention.", { problems });
+}
+
+export type PlacedOrder = Pick<OrderNotice, "orderId" | "method" | "payment" | "totalCents" | "scheduleLabel" | "customerName">;
+
+/** When an unclear payment is asked about again, once the page has its answer. */
+const ASK_AGAIN_AFTER = [5 * SECOND, 30 * SECOND];
+
+/** Saved with its payment pending, holding its share of the day's limits. False when this order is here already (pressed again). */
+async function saveOrder(input: CheckoutInput): Promise<boolean> {
+  const { id, email, method, payment, day } = input;
+  return db.transaction(async (tx) => {
+    // One order at a time, so two can't both take the last loaf.
     await tx.execute(sql`select pg_advisory_xact_lock(${ORDER_LOCK})`);
+    const [before] = await tx.select({ email: orders.customerEmail }).from(orders).where(eq(orders.id, id)).limit(1);
+    if (before && before.email !== email) throw new OrderRefused(START_OVER, { refresh: true });
+    if (before) return false;
+
+    const now = new Date();
     const shop = await getShop(now, tx);
-    const ordered = (input.lines ?? []).map((l) => getProduct(shop, l.productId)).filter((p): p is NonNullable<typeof p> => Boolean(p));
-    // The customer's day must be inside the order's booking window, whose first
-    // day honors the longest lead time in the cart.
-    const day = checkDay(input.fulfillmentDate, bookingWindow(shop.config, now, orderLeadTimeHours(shop.config, ordered)));
-    const label = dayLabel(day);
-    const counts = await orderedOn([day], tx);
-    const left = new Map(ordered.map((p) => [p.id, Math.max(0, p.dailyLimit - (counts.get(`${p.id}|${day}`) ?? 0))]));
-    validateOrder(shop, input, left, label);
+    checkOrder(shop, input, now);
+    // Never charged without the discount they saw.
+    const coupon = await couponForCode(input.couponCode, tx);
+    if (input.couponCode && !coupon) throw new OrderRefused("Some boxes need attention.", { problems: { coupon: BAD_COUPON } });
+    const totals = computeOrder(shop, input.lines, method, payment, coupon);
+    if (!(totals.totalCents <= input.totalCents))
+      throw new OrderRefused(`A price changed while you were ordering. Your total is now ${formatCents(totals.totalCents)}, and nothing was charged. Press the button again to order at that price.`);
+    if (totals.totalCents <= 0) throw new OrderRefused("There's nothing to pay on this order. Please check your cart.");
 
-    // A code they entered must still be good: never charge them without the discount they saw.
-    const entered = normalizeCode(typeof input.couponCode === "string" ? input.couponCode : "");
-    const coupon = await couponForCode(entered, tx);
-    if (entered && !coupon) throw new OrderError(["That coupon code isn't valid anymore. Remove it to place your order."]);
-
-    // Authoritative totals from the shop — client money is ignored.
-    const totals = computeOrder(shop, input.lines, input.method, input.payment, coupon);
-    if (totals.totalCents <= 0) throw new OrderError(["Order total is invalid."]);
-
-    const address = input.method === "delivery" ? input.address! : undefined;
-    const [order] = await tx
-      .insert(orders)
-      .values({
-        shortId,
-        method: input.method,
-        fulfillmentDate: day,
-        customerName: input.customer.name.trim(),
-        customerEmail: input.customer.email.trim().toLowerCase(),
-        customerPhone: input.customer.phone?.trim() || null,
-        note: input.customer.note?.trim() || null,
-        addressLine1: address?.line1.trim() ?? null,
-        addressLine2: address?.line2?.trim() || null,
-        city: address?.city.trim() ?? null,
-        state: address?.state.trim().toUpperCase() ?? null,
-        zip: address?.zip.trim() ?? null,
-        subtotalCents: totals.subtotalCents,
-        discountCents: totals.discountCents,
-        couponCode: totals.couponCode,
-        deliveryFeeCents: totals.deliveryFeeCents,
-        cardSurchargeCents: totals.cardSurchargeCents,
-        totalCents: totals.totalCents,
-      })
-      .returning({ id: orders.id });
+    const { delivery } = shop.config;
+    const address = method === "delivery" ? { addressLine1: input.line1, addressLine2: input.line2 || null, city: input.city, state: delivery.state, zip: input.zip } : {};
+    await tx.insert(orders).values({
+      ...address,
+      id,
+      // From its id, so a declined order tried again has the same number, and the same payment.
+      shortId: id.slice(0, 8).toUpperCase(),
+      method,
+      fulfillmentDate: day,
+      customerName: input.name,
+      customerEmail: email,
+      customerPhone: input.phone || null,
+      note: input.note || null,
+      subtotalCents: totals.subtotalCents,
+      discountCents: totals.discountCents,
+      couponCode: totals.couponCode,
+      deliveryFeeCents: totals.deliveryFeeCents,
+      cardSurchargeCents: totals.cardSurchargeCents,
+      totalCents: totals.totalCents,
+    });
     await tx.insert(orderItems).values(
       totals.lines.map((l) => ({
-        orderId: order.id,
+        orderId: id,
         productId: l.productId,
         productName: l.name,
         unitPriceCents: l.unitPriceCents,
@@ -263,90 +171,115 @@ export async function placeOrder(input: CheckoutInput): Promise<PlacedOrder> {
         lineTotalCents: l.lineTotalCents,
       })),
     );
-    const [payment] = await tx
-      .insert(payments)
-      .values({ orderId: order.id, method: input.payment, status: "pending", amountCents: totals.totalCents })
-      .returning({ id: payments.id });
-    return { orderId: order.id, paymentRowId: payment.id, totals, scheduleLabel: label, pickup: shop.config.pickup };
+    await tx.insert(payments).values({ orderId: id, method: payment, status: "pending", amountCents: totals.totalCents });
+    return true;
   });
+}
 
-  let paymentId: string | undefined;
-  if (input.payment === "card") {
-    try {
-      const payment = await square().payments.create({
-        idempotencyKey: crypto.randomUUID(),
-        sourceId: input.sourceId!,
-        amountMoney: { amount: BigInt(saved.totals.totalCents), currency: "USD" as const },
-        locationId: locationId(),
-        autocomplete: true,
-        note: `Megan's Sourdough order ${shortId} (${input.method})`,
-      });
-      paymentId = payment.payment?.id;
-      if (payment.payment?.status !== "COMPLETED") {
-        throw new PaymentError();
-      }
-    } catch (err) {
-      // Never charged: the order didn't happen, so its items go back.
-      await db.delete(orders).where(eq(orders.id, saved.orderId));
-      if (err instanceof PaymentError) throw err;
-      console.error("[checkout] Square charge failed:", err);
-      throw new PaymentError();
-    }
-    await db
-      .update(payments)
-      .set({ status: "completed", squarePaymentId: paymentId ?? null, updatedAt: new Date() })
-      .where(eq(payments.id, saved.paymentRowId))
-      .catch((err) => console.error("[checkout] couldn't record the card payment:", err));
-  }
-
-  // Tell Pilot Light about every order, cash included. The order's own rows are
-  // already in ops.events (the change triggers), but Pilot Light only looks when
-  // nudged, and nothing else nudges it for a cash order. Never fails checkout.
-  const pinged = notifyChange({ type: "order.placed", ref: { table: "orders", id: saved.orderId }, key: `order:${saved.orderId}` }).catch((err) =>
-    console.error("[checkout] Couldn't tell Pilot Light about the order:", err),
-  );
-
-  // Notifications (email) — best-effort, never throw. Order is already placed.
-  await notifyNewOrder({
-    orderId: shortId,
-    method: input.method,
-    payment: input.payment,
-    customerName: input.customer.name,
-    customerEmail: input.customer.email,
-    customerPhone: input.customer.phone || undefined,
-    note: input.customer.note || undefined,
-    address: input.method === "delivery" ? input.address : undefined,
-    lines: saved.totals.lines.map((l) => ({
-      // Pre-sliced: what slicing added, so the shop and the customer both see it.
-      name: l.slicingCents > 0 ? `${l.name} (includes ${formatCents(l.slicingCents)} slicing)` : l.name,
-      qty: l.qty,
-      lineTotalCents: l.lineTotalCents,
-    })),
-    subtotalCents: saved.totals.subtotalCents,
-    discountCents: saved.totals.discountCents,
-    couponCode: saved.totals.couponCode,
-    deliveryFeeCents: saved.totals.deliveryFeeCents,
-    cardSurchargeCents: saved.totals.cardSurchargeCents,
-    totalCents: saved.totals.totalCents,
-    scheduleLabel: saved.scheduleLabel,
-    pickup: saved.pickup,
-  }).catch((err) => {
-    console.error("[checkout] notifyNewOrder threw unexpectedly:", err);
-    return { ownerAlerted: false };
-  });
-  await pinged;
-
+/** The order as it's saved, for its emails and the page. */
+async function savedOrder(id: string): Promise<OrderNotice & { paid: boolean }> {
+  const [[order], [payment], items, { pickup }] = await Promise.all([
+    db
+      .select({
+        orderId: orders.shortId,
+        method: orders.method,
+        day: orders.fulfillmentDate,
+        customerName: orders.customerName,
+        customerEmail: orders.customerEmail,
+        customerPhone: orders.customerPhone,
+        note: orders.note,
+        line1: orders.addressLine1,
+        line2: orders.addressLine2,
+        city: orders.city,
+        state: orders.state,
+        zip: orders.zip,
+        subtotalCents: orders.subtotalCents,
+        discountCents: orders.discountCents,
+        couponCode: orders.couponCode,
+        deliveryFeeCents: orders.deliveryFeeCents,
+        cardSurchargeCents: orders.cardSurchargeCents,
+        totalCents: orders.totalCents,
+      })
+      .from(orders)
+      .where(eq(orders.id, id))
+      .limit(1),
+    db.select({ method: payments.method, status: payments.status }).from(payments).where(eq(payments.orderId, id)).limit(1),
+    db
+      .select({ name: orderItems.productName, slicingCents: orderItems.slicingCents, qty: orderItems.qty, lineTotalCents: orderItems.lineTotalCents })
+      .from(orderItems)
+      .where(eq(orderItems.orderId, id))
+      .orderBy(asc(orderItems.productName)),
+    getShopConfig(),
+  ]);
+  if (!order || !payment) throw new Error(`Order ${id} is gone.`);
+  const { day, line1, line2, city, state, zip, ...rest } = order;
   return {
-    orderId: shortId,
-    method: input.method,
-    payment: input.payment,
-    subtotalCents: saved.totals.subtotalCents,
-    discountCents: saved.totals.discountCents,
-    couponCode: saved.totals.couponCode,
-    deliveryFeeCents: saved.totals.deliveryFeeCents,
-    cardSurchargeCents: saved.totals.cardSurchargeCents,
-    totalCents: saved.totals.totalCents,
-    scheduleLabel: saved.scheduleLabel,
-    paymentId,
+    ...rest,
+    payment: payment.method,
+    paid: payment.status === "completed",
+    address: line1 ? { line1, line2, city: city ?? "", state: state ?? "", zip: zip ?? "" } : null,
+    // Pre-sliced: what slicing added, so the shop and the customer both see it.
+    lines: items.map(({ slicingCents, name, ...l }) => ({ ...l, name: slicingCents > 0 ? `${name} (includes ${formatCents(slicingCents)} slicing)` : name })),
+    scheduleLabel: dayLabel(day),
+    pickup,
   };
+}
+
+/** The emails, and Pilot Light, which only looks when it's nudged. The order is placed whatever comes of these. */
+async function tellEveryone(id: string, order: OrderNotice): Promise<void> {
+  const pinged = notifyChange({ type: "order.placed", ref: { table: "orders", id }, key: `order:${id}` }).catch((err) =>
+    console.error("[checkout] Pilot Light couldn't be updated about an order:", err),
+  );
+  await notifyNewOrder(order);
+  await pinged;
+}
+
+/** Takes the order's card payment. Refused: the order didn't happen, so its items go back. */
+async function pay(id: string, sourceId: string, order: OrderNotice): Promise<SquareCharge> {
+  const charge = await chargeWithSquare(squareAccount(), { id, sourceId, amountCents: order.totalCents, note: `Megan's Sourdough order ${order.orderId} (${order.method})` });
+  const pending = and(eq(payments.orderId, id), eq(payments.status, "pending"));
+  if (charge.outcome === "refused") await db.delete(orders).where(eq(orders.id, id));
+  if (charge.outcome === "paid") {
+    const [first] = await db.update(payments).set({ status: "completed", squarePaymentId: charge.paymentId, updatedAt: new Date() }).where(pending).returning({ id: payments.id });
+    if (first) await tellEveryone(id, order);
+  }
+  return charge;
+}
+
+/** Trouble writing it down after the money moved is no "no" either. */
+const payOrUnknown = (...of: Parameters<typeof pay>): Promise<SquareCharge> =>
+  pay(...of).catch((err) => {
+    console.error("[checkout] A payment's outcome couldn't be saved:", err);
+    return { outcome: "unknown" };
+  });
+
+/** Nobody may press again, so it's asked here too; still unknown, the shop looks in Square. */
+async function askAgain(id: string, sourceId: string, order: OrderNotice): Promise<void> {
+  for (const wait of ASK_AGAIN_AFTER) {
+    await new Promise((resolve) => setTimeout(resolve, wait));
+    if ((await payOrUnknown(id, sourceId, order)).outcome !== "unknown") return;
+  }
+  await notifyUnclearPayment(order);
+}
+
+/** One checkout is one order and one payment, however often it's sent: its id says which. */
+export async function placeOrder(body: Partial<Record<keyof CheckoutInput, unknown>>): Promise<PlacedOrder> {
+  const input = readInput(body);
+  const { id, sourceId } = input;
+  const isNew = await saveOrder(input);
+  const order = await savedOrder(id);
+  if (order.payment === "cash") {
+    if (isNew) await tellEveryone(id, order);
+  } else if (!order.paid) {
+    if (!sourceId) throw new OrderRefused("Enter your card again.");
+    const charge = await payOrUnknown(id, sourceId, order);
+    if (charge.outcome === "refused")
+      throw new OrderRefused(charge.declined ? "Your card was declined, and nothing was charged. Check its details or use another card." : "The payment didn't go through, and nothing was charged. Please try again in a few minutes.");
+    if (charge.outcome === "unknown") {
+      after(() => askAgain(id, sourceId, order));
+      throw new PaymentUnclear();
+    }
+  }
+  const { orderId, method, payment, totalCents, scheduleLabel, customerName } = order;
+  return { orderId, method, payment, totalCents, scheduleLabel, customerName };
 }

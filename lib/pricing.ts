@@ -1,32 +1,21 @@
-// Order pricing — the single source of truth for order math, used by both the
-// checkout preview (client) and the server checkout. Prices come from the shop
-// loaded from the database, never from the client, so client and server agree.
-//
-// Rules:
-//   • Delivery fee: flat, delivery orders only. Pickup is free. Waived when the
-//     subtotal reaches the free-delivery amount.
-//   • Card surcharge: cardSurchargeBps of (subtotal + delivery fee). Cash = none.
-//   • Coupon: a percentage or dollar amount off the products only (never the
-//     delivery fee), applied before the card surcharge. Free delivery still
-//     goes by the products' price before the coupon.
-//   • Pre-slicing (a product that offers it): the shop's slicing price for each
-//     loaf in the line, a 2-pack counting 2. Part of the line's total and the
-//     subtotal, like the bread itself.
-//   • No sales tax.
+// What an order costs: worked out here alone, for the page and for the checkout, from the shop's own prices.
+// A coupon takes off the products only, never the delivery; free delivery goes by the products before it. No sales tax.
 
 import { asPackSize, getProduct, packName, packOption, piecesIn, type PackOption, type PackSize, type Product, type Shop } from "@/lib/inventory";
 import type { ShopConfig } from "@/lib/shop-config";
 import type { FulfillmentMethod, PaymentMethod } from "@/lib/fulfillment";
 
-/** `pack`: 6 or 12 for a bigger pack; omitted/null for the regular one. `sliced`: pre-sliced (products that offer it). */
-export type CartLine = { productId: string; qty: number; pack?: PackSize | null; sliced?: boolean };
+/** 100%, in basis points. */
+const WHOLE_BPS = 10_000;
+
+/** `pack`: null for the regular one. */
+export type CartLine = { productId: string; qty: number; pack: PackSize | null; sliced: boolean };
 
 export type PricedLine = {
   productId: string;
   /** The product's name with its pack, e.g. "Sugar Sourdough Cookies (12-Pack)", and ", pre-sliced" when it is. */
   name: string;
   pack: PackSize | null;
-  /** Pre-sliced at the customer's request. */
   sliced: boolean;
   unitPriceCents: number;
   qty: number;
@@ -38,12 +27,11 @@ export type PricedLine = {
 };
 
 /** What pre-slicing a line costs: the shop's price for each loaf in it, or 0 when it isn't sliced or can't be. */
-export function slicingCentsFor(config: ShopConfig, product: Product, option: PackOption, qty: number, sliced: boolean | undefined): number {
+export function slicingCentsFor(config: ShopConfig, product: Product, option: PackOption, qty: number, sliced: boolean): number {
   if (!sliced || !product.canSlice) return 0;
   return config.slicingFeeCents * piecesIn(product, option) * qty;
 }
 
-/** An active coupon, as checkout matched it (lib/coupons.ts). */
 export type CouponMatch = {
   code: string;
   kind: "percent" | "fixed";
@@ -53,21 +41,19 @@ export type CouponMatch = {
   amountCents: number;
 };
 
-/** A code the way it's matched: trimmed and uppercased. */
 export function normalizeCode(code?: string | null): string {
   return (code ?? "").trim().toUpperCase();
 }
 
 /** A coupon's amount off the products' subtotal (never more than the subtotal). */
-export function couponDiscountFor(coupon: CouponMatch | null | undefined, subtotalCents: number): number {
+function couponDiscountFor(coupon: CouponMatch | null, subtotalCents: number): number {
   if (!coupon) return 0;
-  const off = coupon.kind === "fixed" ? coupon.amountCents : Math.round((subtotalCents * coupon.bps) / 10000);
+  const off = coupon.kind === "fixed" ? coupon.amountCents : Math.round((subtotalCents * coupon.bps) / WHOLE_BPS);
   return Math.max(0, Math.min(subtotalCents, off));
 }
 
 export type OrderTotals = {
   subtotalCents: number;
-  /** The coupon's amount off the products. */
   discountCents: number;
   deliveryFeeCents: number;
   cardSurchargeCents: number;
@@ -76,43 +62,30 @@ export type OrderTotals = {
 
 export type PricedOrder = OrderTotals & {
   lines: PricedLine[];
-  itemCount: number;
-  /** The code that gave the discount, or null. */
   couponCode: string | null;
 };
 
-/**
- * Delivery fee for a method + subtotal: the flat fee for delivery, nothing for
- * pickup, and nothing once the subtotal reaches the free-delivery threshold.
- */
-export function deliveryFeeFor(config: ShopConfig, method: FulfillmentMethod, subtotalCents: number): number {
+function deliveryFeeFor(config: ShopConfig, method: FulfillmentMethod, subtotalCents: number): number {
   if (method !== "delivery") return 0;
   if (subtotalCents >= config.freeDeliveryThresholdCents) return 0;
   return config.deliveryFeeCents;
 }
 
-/** Card surcharge on a base amount (0 for cash). */
-export function cardSurchargeFor(config: ShopConfig, baseCents: number, payment: PaymentMethod): number {
+function cardSurchargeFor(config: ShopConfig, baseCents: number, payment: PaymentMethod): number {
   if (payment !== "card") return 0;
-  return Math.round((baseCents * config.cardSurchargeBps) / 10000);
+  return Math.round((baseCents * config.cardSurchargeBps) / WHOLE_BPS);
 }
 
-/**
- * Price a cart. Unknown products, packs a product isn't sold in, and
- * non-positive quantities are skipped here — availability, daily limits, and the
- * accepting-orders switch are enforced separately at checkout; this function
- * only does the money.
- */
+/** Only the money: what can't be sold is left out here, and refused by the checkout. */
 export function computeOrder(
   shop: Shop,
   lines: CartLine[],
   method: FulfillmentMethod,
   payment: PaymentMethod,
-  coupon: CouponMatch | null = null,
+  coupon: CouponMatch | null,
 ): PricedOrder {
   const priced: PricedLine[] = [];
   let subtotalCents = 0;
-  let itemCount = 0;
 
   for (const line of lines) {
     const product = getProduct(shop, line.productId);
@@ -122,11 +95,10 @@ export function computeOrder(
     if (!option) continue;
     const qty = Math.floor(line.qty);
     if (!Number.isFinite(qty) || qty <= 0) continue;
-    const sliced = line.sliced === true && product.canSlice;
+    const sliced = line.sliced && product.canSlice;
     const slicingCents = slicingCentsFor(shop.config, product, option, qty, sliced);
     const lineTotalCents = option.priceCents * qty + slicingCents;
     subtotalCents += lineTotalCents;
-    itemCount += qty;
     priced.push({
       productId: product.id,
       name: packName(product, pack, sliced),
@@ -147,7 +119,6 @@ export function computeOrder(
 
   return {
     lines: priced,
-    itemCount,
     subtotalCents,
     discountCents,
     couponCode: discountCents > 0 ? coupon!.code : null,

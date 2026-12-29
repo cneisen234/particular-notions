@@ -1,71 +1,51 @@
-import Link from 'next/link';
-import Image from 'next/image';
-import { getShopConfig } from '@/lib/shop';
+import Image from "next/image";
+import { Button } from "@/components/Button";
+import { Card } from "@/components/Card";
+import { Page, Section } from "@/components/Page";
+import Title from "@/components/Title";
+import { payWays } from "@/lib/fulfillment";
+import { SITE_NAME } from "@/lib/megans-sourdough";
+import { getShopConfig } from "@/lib/shop";
 
 // The pickup town comes from the shop's settings on every visit.
-export const dynamic = 'force-dynamic';
+export const dynamic = "force-dynamic";
 
 export default async function Home() {
   const config = await getShopConfig();
   return (
-    <main id="main-content" tabIndex={-1} className="min-h-screen">
-      {/* Hero */}
-      <section
-        className="relative py-20 px-4"
-      >
-        <div className="container mx-auto max-w-4xl text-center">
-          <div className="mb-8 fade-in flex justify-center">
-            <div className="rounded-3xl bg-white px-8 py-6 shadow-lg">
-              <Image
-                src="/logo-megans-sourdough.jpg"
-                alt="Megan’s Sourdough"
-                width={440}
-                height={340}
-                className="max-w-sm"
-                style={{ width: '100%', height: 'auto' }}
-                loading="eager"
-              />
-            </div>
+    <Page>
+      <Section room="hero" width="4xl">
+        <div className="text-center">
+          <div className="fade-in mb-8 flex justify-center">
+            <Card kind="raised" className="px-8 py-6">
+              <Image src="/logo-megans-sourdough.jpg" alt={SITE_NAME} width={440} height={340} className="h-auto w-full max-w-sm" loading="eager" />
+            </Card>
           </div>
-          {/* The page's one h1 (the logo above is a picture). Styled exactly as
-              the tagline was: the heading defaults' letter-spacing is undone. */}
-          <h1
-            className="text-xl md:text-2xl mb-3 fade-in stagger-1 font-brand"
-            style={{ color: 'var(--sage-text)', fontWeight: 500, letterSpacing: 'normal' }}
-          >
-            Fresh sourdough, baked to order.
-          </h1>
-          <p
-            className="text-lg fade-in stagger-2 max-w-2xl mx-auto"
-            style={{ color: 'var(--text-light)' }}
-          >
-            Naturally leavened loaves and sourdough bakes,<br className="hidden md:inline" /> made by
-            hand in small batches and baked fresh for your table.
+          <div className="fade-in stagger-1">
+            <Title as="h1" look="tagline">
+              Fresh sourdough, baked to order.
+            </Title>
+          </div>
+          <p className="fade-in stagger-2 mx-auto max-w-2xl text-lg text-muted">
+            Naturally leavened loaves and sourdough bakes,
+            <br className="hidden md:inline" /> made by hand in small batches and baked fresh for your table.
           </p>
         </div>
-      </section>
+      </Section>
 
-      {/* Ordering */}
-      <section className="py-16 px-4" style={{ backgroundColor: 'var(--white)' }}>
-        <div className="container mx-auto max-w-4xl">
-          <div
-            className="rounded-3xl p-10 md:p-14 text-center flex flex-col items-center bakery-bg shadow-sm"
-            style={{ border: '1px solid var(--border)' }}
-          >
-            <span className="eyebrow mb-3">Fresh from the kitchen</span>
-            <h2 className="text-4xl mb-5" style={{ color: 'var(--sage-ink)' }}>
-              Now taking orders
-            </h2>
-            <div className="divider-sparkle mb-6" />
-            <p className="text-lg leading-relaxed max-w-2xl mb-8" style={{ color: 'var(--text-light)' }}>
-              Sandwich loaves, scones, cookies and more, made fresh to order. Order today for
-              next-day pickup in {config.pickup.city} or local delivery — pay by card, or cash at
-              pickup/delivery.
-            </p>
-            <Link href="/order" className="btn-primary">Order Online</Link>
-          </div>
-        </div>
-      </section>
-    </main>
+      <Section ground="white" room="close" width="4xl">
+        <Card look="bakery" kind="big" className="flex flex-col items-center p-10 text-center md:p-14">
+          <span className="eyebrow mb-3">Fresh from the kitchen</span>
+          <Title as="h2" look="band">
+            Now taking orders
+          </Title>
+          <div className="divider-sparkle mb-6" />
+          <p className="mb-8 max-w-2xl text-lg leading-relaxed text-muted">
+            Sandwich loaves, scones, cookies and more, made fresh to order. Order today for next-day pickup in {config.pickup.city} or local delivery — pay by {payWays(config)}.
+          </p>
+          <Button href="/order">Order Online</Button>
+        </Card>
+      </Section>
+    </Page>
   );
 }

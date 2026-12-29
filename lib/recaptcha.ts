@@ -1,26 +1,22 @@
-// Google reCAPTCHA v3 verification (server-side). Confirms the token is real,
-// tied to the expected action, and scores above the risk threshold. Gates
-// checkout against bots / card-testing.
-//
-// Fail-open ONLY when no secret is configured, so local dev works before keys
-// exist. Once RECAPTCHA_SECRET_KEY is set (production), a missing/invalid token
-// is rejected.
+// Google reCAPTCHA v3 on the server: a real token, for this action, from someone who scores like a person. Without a key
+// (a computer it isn't set up on) everything is let through.
 
 import "server-only";
+import { SECOND } from "@/lib/dates";
 
-export type RecaptchaResult = { ok: true } | { ok: false; reason: string };
+/** Google scores from 0 (a robot) to 1. */
+const LIKELY_A_PERSON = 0.5;
 
-export async function verifyRecaptcha(
-  token: string | undefined,
-  action: string,
-  ip?: string,
-): Promise<RecaptchaResult> {
+export const NOT_HUMAN = "Couldn’t verify you’re human. Please refresh and try again.";
+
+export async function isHuman(request: Request, token: unknown, action: string): Promise<boolean> {
   const secret = process.env.RECAPTCHA_SECRET_KEY;
-  if (!secret) return { ok: true }; // not configured -> skip
-  if (!token) return { ok: false, reason: "missing-token" };
+  if (!secret) return true;
+  if (typeof token !== "string" || !token) return false;
 
-  const minScore = Number(process.env.RECAPTCHA_MIN_SCORE ?? "0.5");
+  const minScore = Number(process.env.RECAPTCHA_MIN_SCORE ?? LIKELY_A_PERSON);
   const body = new URLSearchParams({ secret, response: token });
+  const ip = request.headers.get("x-forwarded-for")?.split(",")[0].trim();
   if (ip) body.set("remoteip", ip);
 
   let data: { success: boolean; score?: number; action?: string };
@@ -29,16 +25,12 @@ export async function verifyRecaptcha(
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body,
+      signal: AbortSignal.timeout(10 * SECOND),
     });
     data = (await res.json()) as typeof data;
-  } catch {
-    return { ok: false, reason: "verify-error" };
+  } catch (err) {
+    console.error("[recaptcha] Google couldn't be reached:", err);
+    return false;
   }
-
-  if (!data.success) return { ok: false, reason: "failed" };
-  if (data.action && data.action !== action) return { ok: false, reason: "bad-action" };
-  if (typeof data.score === "number" && data.score < minScore) {
-    return { ok: false, reason: "low-score" };
-  }
-  return { ok: true };
+  return data.success && (data.action ?? action) === action && (data.score ?? 1) >= minScore;
 }

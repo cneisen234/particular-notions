@@ -4,7 +4,7 @@ import Storefront from "@/components/order/Storefront";
 import { getShop } from "@/lib/shop";
 
 export const metadata: Metadata = {
-  title: "Order Online — Megan’s Sourdough",
+  title: "Order Online",
   description:
     "Order fresh sourdough and baked goods from Megan’s Sourdough for pickup or local delivery.",
 };

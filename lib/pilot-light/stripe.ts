@@ -24,9 +24,21 @@ export class StripeCallError extends Error {
     readonly status: number,
     /** Stripe's error code (card_declined, expired_card…), when it gave one. */
     readonly code: string | null,
+    /** The payment it was about as it is now, when Stripe sent it along. */
+    readonly payment: MemberPayment | null = null,
   ) {
     super(message);
     this.name = "StripeCallError";
+  }
+
+  /** The card's bank said no. Only these words are written for the person paying. */
+  get declined(): boolean {
+    return this.status === 402;
+  }
+
+  /** A clear "no": nothing was taken. Anything else (no answer, trouble at Stripe, a try at the same moment) isn't known yet. */
+  get refused(): boolean {
+    return this.status >= 400 && this.status < 500 && this.status !== 409 && this.status !== 429 && this.payment?.status !== "processing";
   }
 }
 
@@ -43,7 +55,9 @@ function form(params: Params, prefix = "", out = new URLSearchParams()): URLSear
   return out;
 }
 
-async function stripe<T>(secretKey: string, path: string, params: Params, opts: { account?: string; idempotencyKey?: string; method?: "GET" | "POST" } = {}): Promise<T> {
+const BUSY_WAITS_MS = [300, 900, 1800];
+
+async function stripe<T>(secretKey: string, path: string, params: Params, opts: { account?: string; idempotencyKey?: string; method?: "GET" | "POST" } = {}, tries = 0): Promise<T> {
   const method = opts.method ?? "POST";
   const body = form(params).toString();
   let res: Response;
@@ -60,11 +74,17 @@ async function stripe<T>(secretKey: string, path: string, params: Params, opts: 
       signal: AbortSignal.timeout(15_000),
     });
   } catch {
-    throw new StripeCallError("Stripe didn't answer. Try again in a moment.", 0, null);
+    throw new StripeCallError("Couldn't reach Stripe. Try again in a moment.", 0, null);
   }
-  const json = (await res.json().catch(() => ({}))) as T & { error?: { message?: string; code?: string; decline_code?: string } };
+  // Something else was working on the same payment right then (two presses at once), so this did nothing: asked again.
+  if (res.status === 409 && tries < BUSY_WAITS_MS.length) {
+    await new Promise((resolve) => setTimeout(resolve, BUSY_WAITS_MS[tries]));
+    return stripe(secretKey, path, params, opts, tries + 1);
+  }
+  const json = (await res.json().catch(() => ({}))) as T & { error?: { message?: string; code?: string; decline_code?: string; payment_intent?: MemberPayment } };
   if (res.ok) return json;
-  throw new StripeCallError(json.error?.message ?? `Stripe answered ${res.status}.`, res.status, json.error?.decline_code ?? json.error?.code ?? null);
+  const e = json.error;
+  throw new StripeCallError(e?.message ?? `Stripe returned ${res.status}.`, res.status, e?.decline_code ?? e?.code ?? null, e?.payment_intent ?? null);
 }
 
 /** A member's Stripe account, as far as getting paid goes. */
@@ -104,60 +124,106 @@ export async function memberOnboardingLink(
   return { accountId, url: link.url };
 }
 
-/** The member's account as Stripe has it now (after onboarding, or to check it). */
-export const getMemberAccount = (secretKey: string, accountId: string) => stripe<MemberStripeAccount>(secretKey, `/accounts/${encodeURIComponent(accountId)}`, {}, { method: "GET" });
+/** A customer's payment to a member, as Stripe has it (its messages carry the same). */
+export type MemberPayment = {
+  id: string;
+  client_secret: string;
+  status: string;
+  amount: number;
+  amount_received?: number;
+  customer?: string | null;
+  payment_method?: string | null;
+  metadata?: Record<string, string>;
+};
+
+/** Stripe's word for a payment that can't be changed or tried anymore: it's paid, or cancelled. */
+const SETTLED = "payment_intent_unexpected_state";
 
 /**
- * A customer's payment to a member: a direct charge on the member's own account, no platform fee. The amount is
- * the caller's, read from its own records (never from the browser). Stripe's Payment Element finishes it in the
- * customer's browser (Stripe.js with the site's publishable key and `stripeAccount` = this account), with Stripe's
- * own card checks, 3-D Secure and decline reasons. `idempotencyKey` (e.g. the invoice and its amount) makes a
- * repeat of the same request the same payment.
+ * A customer's payment to a member: a direct charge on the member's own account, no platform fee. The amount is the
+ * caller's, read from its own records (never from the browser).
+ *
+ * `key` says what's being paid (an invoice, what's owed on it, which payment on it this is). The same key is the same
+ * payment at Stripe, however often and whichever way it's tried (the card form, a saved card, autopay), and a payment
+ * is only ever taken once: two tries at the same moment never charge twice. `about` goes with the key; the rest is
+ * this try's own.
+ *
+ * By card (Apple Pay and Google Pay are cards): never a way that takes days, when it could be paid again meanwhile.
+ * Paid in the customer's browser with Stripe's Payment Element (Stripe.js with the site's publishable key and
+ * `stripeAccount` = this account), with Stripe's own card checks, 3-D Secure and decline reasons, or with a saved card
+ * (confirmWithSavedCard). Its status can be "succeeded" already: another try was first.
  */
-export async function chargeOnMemberAccount(
+export async function memberPayment(
   secretKey: string,
   input: {
     account: string;
     amountCents: number;
-    currency?: string;
+    key: string;
+    about: Record<string, string>;
     description: string;
     receiptEmail: string | null;
-    metadata: Record<string, string>;
-    idempotencyKey: string;
-    /** The customer on the member's account (saveCustomer) the payment is for: needed to save the card, or to use a saved one. */
+    /** The customer on the member's account (saveCustomer) it's for: needed to save the card, or to use a saved one. */
     customer?: string;
-    /** The customer chose to save the card they pay with, for later payments made without them there (autopay). */
+    /** They chose to save the card they pay with, for later payments made without them there (autopay). */
     saveCard?: boolean;
-    /**
-     * A saved card, charged now: by the customer on their invoice (one tap; their bank may still ask them to confirm,
-     * status "requires_action"), or with `offSession` without them there (autopay, the member's "Charge card on file").
-     */
-    paymentMethod?: string;
-    offSession?: boolean;
+    metadata?: Record<string, string>;
   },
-): Promise<{ id: string; clientSecret: string; status: string }> {
-  if (!Number.isInteger(input.amountCents) || input.amountCents < 50) throw new StripeCallError("The amount is too small to pay by card.", 400, "amount_too_small");
-  const charging = Boolean(input.paymentMethod);
-  const pi = await stripe<{ id: string; client_secret: string; status: string }>(
-    secretKey,
-    "/payment_intents",
-    {
-      amount: input.amountCents,
-      currency: input.currency ?? "usd",
-      // A saved card is named; otherwise Stripe's Payment Element offers what the account takes.
-      ...(input.paymentMethod ? { payment_method: input.paymentMethod, payment_method_types: { 0: "card" } } : { automatic_payment_methods: { enabled: true } }),
-      customer: input.customer,
-      setup_future_usage: input.saveCard ? "off_session" : undefined,
-      // A saved card is charged at once (a decline comes back as an error); off-session when the customer isn't there.
-      confirm: charging ? true : undefined,
-      off_session: charging && input.offSession ? true : undefined,
-      description: input.description.slice(0, 1000),
-      receipt_email: input.receiptEmail ?? undefined,
-      metadata: input.metadata,
-    },
-    { account: input.account, idempotencyKey: input.idempotencyKey },
-  );
-  return { id: pi.id, clientSecret: pi.client_secret, status: pi.status };
+): Promise<MemberPayment> {
+  if (!Number.isInteger(input.amountCents) || input.amountCents < 50) throw new StripeCallError("The amount is too small to pay by card.", 402, "amount_too_small");
+  const { account, customer } = input;
+  for (let key = input.key; ; ) {
+    // Only what follows from the key: Stripe refuses one used again with anything else.
+    const { id } = await stripe<MemberPayment>(secretKey, "/payment_intents", { amount: input.amountCents, currency: "usd", payment_method_types: { 0: "card" }, metadata: input.about }, { account, idempotencyKey: key });
+    const at = `/payment_intents/${id}`;
+    let now: MemberPayment;
+    try {
+      const thisTry = { description: input.description.slice(0, 1000), receipt_email: input.receiptEmail ?? "", customer, setup_future_usage: input.saveCard ? "off_session" : "", metadata: input.metadata };
+      now = await stripe<MemberPayment>(secretKey, at, thisTry, { account });
+    } catch (err) {
+      if (!(err instanceof StripeCallError) || !err.payment) throw err;
+      now = err.payment;
+      if (err.code !== SETTLED) {
+        // Stripe never moves a payment to another customer (the card it was tried with was removed since): closed for good.
+        if (!customer || !now.customer || now.customer === customer) throw err;
+        now = await stripe<MemberPayment>(secretKey, `${at}/cancel`, {}, { account });
+      }
+    }
+    if (now.status !== "canceled") return now;
+    key = `${input.key}-after-${id}`;
+  }
+}
+
+export const getMemberPayment = (secretKey: string, input: { account: string; id: string }) =>
+  stripe<MemberPayment>(secretKey, `/payment_intents/${encodeURIComponent(input.id)}`, {}, { account: input.account, method: "GET" });
+
+/** How much of a payment has gone back, as Stripe has it now: a refund can still fail later, and its messages come in any order. */
+export async function memberRefunded(secretKey: string, input: { account: string; id: string }): Promise<number> {
+  const pi = await stripe<{ latest_charge?: { amount_refunded?: number } | null }>(secretKey, `/payment_intents/${encodeURIComponent(input.id)}`, { expand: { "0": "latest_charge" } }, { account: input.account, method: "GET" });
+  return pi.latest_charge?.amount_refunded ?? 0;
+}
+
+/**
+ * A payment (memberPayment) taken now with a card the customer saved: by them on their invoice (`there`; their bank may
+ * still ask them to confirm: "requires_action", finished in their browser with Stripe.js), or without them (autopay, the
+ * member's "Charge card on file"). A decline comes back as an error. `before`: another try had already taken it, so
+ * this one took nothing.
+ */
+export async function confirmWithSavedCard(secretKey: string, input: { account: string; id: string; paymentMethod: string; there: boolean }): Promise<MemberPayment & { before: boolean }> {
+  try {
+    const paid = await stripe<MemberPayment>(
+      secretKey,
+      `/payment_intents/${encodeURIComponent(input.id)}/confirm`,
+      { payment_method: input.paymentMethod, off_session: input.there ? undefined : true },
+      { account: input.account },
+    );
+    return { ...paid, before: false };
+  } catch (err) {
+    if (!(err instanceof StripeCallError) || (err.refused && err.code !== SETTLED)) throw err;
+    // Another try was first, or the answer to this one got lost: the payment itself says.
+    const now = err.payment ?? (await getMemberPayment(secretKey, input).catch(() => null));
+    if (now?.status !== "succeeded") throw err;
+    return { ...now, before: err.code === SETTLED };
+  }
 }
 
 /**
@@ -175,7 +241,7 @@ export async function saveCustomer(secretKey: string, input: { account: string; 
 }
 
 /** A saved card, as Stripe has it: what to show ("Visa ending 4242", its expiry). Never the card number. */
-export type SavedCard = { id: string; card?: { brand?: string; last4?: string; exp_month?: number; exp_year?: number } };
+export type SavedCard = { id: string; customer?: string | null; card?: { brand?: string; last4?: string; exp_month?: number; exp_year?: number } };
 
 export const getSavedCard = (secretKey: string, account: string, paymentMethod: string) =>
   stripe<SavedCard>(secretKey, `/payment_methods/${encodeURIComponent(paymentMethod)}`, {}, { account, method: "GET" });
@@ -207,7 +273,7 @@ export async function startSubscriptionCheckout(
     success_url: input.successUrl,
     cancel_url: input.cancelUrl,
   });
-  if (!session.url) throw new StripeCallError("Stripe didn't give a payment page.", 502, null);
+  if (!session.url) throw new StripeCallError("No payment page came back from Stripe.", 502, null);
   return { id: session.id, url: session.url };
 }
 
@@ -223,21 +289,44 @@ export async function billingPortal(secretKey: string, input: { customer: string
 /** A subscription as Stripe has it now: who, its state, its plan and when the paid-for time runs out. */
 export type SubscriptionNow = { id: string; customer: string; status: string; priceId: string | null; currentPeriodEnd: Date | null };
 
-type StripeSubscription = {
+export type StripeSubscription = {
   id: string;
   customer: string | { id: string };
   status: string;
+  created: number;
+  metadata?: Record<string, string>;
   current_period_end?: number;
   items?: { data?: { price?: { id?: string }; current_period_end?: number }[] };
 };
 
+/** Stripe's subscription states as Pilot Light reads a member's (docs/site-conventions.md §8); null: leave them as they are. */
+export function subscriptionStatus(stripeStatus: string): "trialing" | "active" | "past_due" | "canceled" | null {
+  switch (stripeStatus) {
+    case "trialing":
+    case "active":
+      return stripeStatus;
+    // Unpaid: Stripe gave up retrying. Still past due, so Pilot Light's 30 days keep counting from the first miss.
+    case "past_due":
+    case "unpaid":
+      return "past_due";
+    // Paused: a free trial ended with no card. No access until they add one (then Stripe says active).
+    case "canceled":
+    case "incomplete_expired":
+    case "paused":
+      return "canceled";
+    default:
+      return null; // incomplete: the first payment hasn't gone through yet
+  }
+}
+
 /**
  * A subscription's current state, read from Stripe rather than taken from a message: Stripe may send its messages
- * out of order or more than once, and the current state is right whichever arrives. (The period's end sits on the
- * subscription in Stripe's older API versions and on its item in newer ones.)
+ * out of order or more than once, and the current state is right whichever arrives.
  */
-export async function getSubscription(secretKey: string, id: string): Promise<SubscriptionNow> {
-  const sub = await stripe<StripeSubscription>(secretKey, `/subscriptions/${encodeURIComponent(id)}`, {}, { method: "GET" });
+export const getSubscription = async (secretKey: string, id: string): Promise<SubscriptionNow> => readSubscription(await stripe<StripeSubscription>(secretKey, `/subscriptions/${encodeURIComponent(id)}`, {}, { method: "GET" }));
+
+/** The period's end sits on the subscription in Stripe's older API versions and on its item in newer ones. */
+export function readSubscription(sub: StripeSubscription): SubscriptionNow {
   const item = sub.items?.data?.[0];
   const end = sub.current_period_end ?? item?.current_period_end;
   return { id: sub.id, customer: typeof sub.customer === "string" ? sub.customer : sub.customer.id, status: sub.status, priceId: item?.price?.id ?? null, currentPeriodEnd: end ? new Date(end * 1000) : null };

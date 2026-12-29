@@ -3,33 +3,44 @@
 // it's in the plan, ready, and switched on), so the site reads its own database:
 // no call to Pilot Light, and it keeps working if Pilot Light is down.
 //
-// If the add-ons can't be read, everything counts as off (a feature never shows
-// by accident) and the reason is logged.
+// When they can't be read, a page that asks doesn't load: "off" would answer
+// "page not found" for a page that's there.
 
 import { cache } from "react";
 import { opsSql } from "./db";
 
 type AddonRow = { addon_key: string; enabled: boolean; settings: Record<string, unknown> | null };
 
-/** Read once per request (React's cache), not once per check. */
-const loadAddons = cache(async (): Promise<Map<string, AddonRow>> => {
+/** Read once per request (React's cache), not once per check. Null when they can't be read. */
+const loadAddons = cache(async (): Promise<Map<string, AddonRow> | null> => {
   try {
     const rows = (await opsSql()`select addon_key, enabled, settings from ops.addons`) as AddonRow[];
     return new Map(rows.map((r) => [r.addon_key, r]));
   } catch (err) {
-    console.error(`[pilot-light] Couldn't read add-ons, so they all count as off: ${(err as Error).message}`);
-    return new Map();
+    console.error(`[pilot-light] Couldn't read the add-ons: ${(err as Error).message}`);
+    return null;
   }
 });
 
+async function readAddons(): Promise<Map<string, AddonRow>> {
+  const addons = await loadAddons();
+  if (!addons) throw new Error("The add-ons couldn't be read.");
+  return addons;
+}
+
 /** Is this add-on on for the business (e.g. "lena_customers", "reviews")? */
 export async function isAddonOn(key: string): Promise<boolean> {
-  return (await loadAddons()).get(key)?.enabled === true;
+  return (await readAddons()).get(key)?.enabled === true;
+}
+
+/** For what stands on every page (the menus, Lena's chat): left out when the add-ons can't be read, so the rest still opens. */
+export async function isAddonKnownOn(key: string): Promise<boolean> {
+  return (await loadAddons())?.get(key)?.enabled === true;
 }
 
 /** The add-on's settings for the site, or null when it's off. */
 export async function getAddonSettings<T extends Record<string, unknown> = Record<string, unknown>>(key: string): Promise<T | null> {
-  const row = (await loadAddons()).get(key);
+  const row = (await readAddons()).get(key);
   return row?.enabled ? ((row.settings ?? {}) as T) : null;
 }
 

@@ -1,9 +1,5 @@
-// drizzle-kit configuration, used by the `db:*` scripts to generate and apply
-// migrations from lib/db/schema.ts.
-//
-// The CLI runs outside Next.js, so it doesn't load .env.local by itself; it's
-// loaded here. Migrations use the direct (non-pooled) connection when there is
-// one: schema changes run as a single session.
+// For drizzle-kit, which runs outside Next.js and so reads .env.local itself. Migrations go past the pooler when they can:
+// they need one connection from start to end.
 
 import { config } from "dotenv";
 import { defineConfig } from "drizzle-kit";

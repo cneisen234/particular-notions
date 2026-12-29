@@ -1,10 +1,13 @@
 import type { Metadata, Viewport } from "next";
-import { SITE_URL } from "@/lib/site-url";
 import { Cormorant_Garamond, Quicksand, Nunito_Sans } from "next/font/google";
 import "./globals.css";
 import Navigation from "@/components/Navigation";
 import Footer from "@/components/Footer";
+import Script from "next/script";
 import { connection } from "next/server";
+import { SITE_NAME, SITE_URL } from "@/lib/megans-sourdough";
+import { COLORS } from "@/lib/colors";
+import { RECAPTCHA_SITE_KEY } from "@/lib/recaptcha-client";
 import { LenaForCustomers, getSiteNav } from "@/lib/pilot-light";
 
 const cormorant = Cormorant_Garamond({
@@ -26,28 +29,24 @@ const nunito = Nunito_Sans({
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
-  title: "Megan’s Sourdough — Fresh Sourdough, Baked to Order",
+  title: { default: `${SITE_NAME} — Fresh Sourdough, Baked to Order`, template: `%s — ${SITE_NAME}` },
   description:
     "Megan’s Sourdough bakes naturally leavened loaves, scones, and cookies by hand in small batches — made fresh to order for pickup or local delivery.",
-  applicationName: "Megan’s Sourdough",
-  appleWebApp: { title: "Megan’s Sourdough" },
-  openGraph: { siteName: "Megan’s Sourdough", type: "website" },
+  applicationName: SITE_NAME,
+  appleWebApp: { title: SITE_NAME },
+  openGraph: { siteName: SITE_NAME, type: "website" },
   formatDetection: { email: false, address: false, telephone: false },
 };
 
-// The cream page color (globals.css), under the light header.
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: "#f8f4eb",
+  themeColor: COLORS.cream,
 };
 
 export default async function RootLayout({ children }: LayoutProps<"/">) {
-  // Every page renders on request, so the menu follows the add-ons the moment
-  // they're switched in Pilot Light (a page built at deploy would keep its menu).
+  // Every page is made when it's asked for: one made at deploy would keep a menu link whose add-on is off since.
   await connection();
-  // Each page with the Pilot Light add-on behind it: the site module leaves out
-  // the ones that are off (docs/site-conventions.md §4, in Pilot Light).
   const nav = await getSiteNav([
     { href: "/", label: "Home" },
     { href: "/about", label: "About" },
@@ -68,6 +67,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
         <Footer columns={nav.footer} />
         {/* The chat with the shop (Pilot Light's Lena for customers, with Lena's answers off: messages wait for Megan). */}
         <LenaForCustomers />
+        {RECAPTCHA_SITE_KEY && <Script src={`https://www.google.com/recaptcha/api.js?render=${RECAPTCHA_SITE_KEY}`} strategy="afterInteractive" />}
       </body>
     </html>
   );

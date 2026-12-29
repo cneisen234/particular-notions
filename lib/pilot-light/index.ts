@@ -11,5 +11,6 @@ export { LenaForCustomers } from "./lena";
 export { PilotLightConfigError } from "./config";
 export { SITE_MODULE_VERSION } from "./version";
 export { siteEmailHeaders, SITE_EMAIL_KINDS, SITE_EMAIL_KIND_HEADER, type SiteEmailKind } from "./email";
-export { memberOnboardingLink, getMemberAccount, canTakePayments, chargeOnMemberAccount, saveCustomer, getSavedCard, removeSavedCard, type SavedCard, startSubscriptionCheckout, subscriptionPlans, getSubscription, billingPortal, stripeEvent, signedByStripe, StripeCallError, type MemberStripeAccount, type StripeEvent, type SubscriptionPlan, type SubscriptionNow } from "./stripe";
+export { memberOnboardingLink, canTakePayments, memberPayment, getMemberPayment, memberRefunded, confirmWithSavedCard, type MemberPayment, saveCustomer, getSavedCard, removeSavedCard, type SavedCard, startSubscriptionCheckout, subscriptionPlans, getSubscription, subscriptionStatus, billingPortal, stripeEvent, signedByStripe, StripeCallError, type MemberStripeAccount, type StripeEvent, type SubscriptionPlan, type SubscriptionNow } from "./stripe";
+export { chargeWithSquare, type SquareAccount, type SquareCharge } from "./square";
 export { signupCheck, type SignupCheck } from "./saas";

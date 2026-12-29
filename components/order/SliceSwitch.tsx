@@ -1,27 +1,16 @@
 "use client";
 
-// Pre-slice a cart line (Megan's request, 2026-12-08): a switch, with what it costs a loaf.
-
 import { formatCents } from "@/lib/money";
+import { packName } from "@/lib/inventory";
+import Switch from "../Switch";
+import { type EnrichedItem, useCart } from "./CartProvider";
 
-export default function SliceSwitch({ on, feeCents, onChange, name }: { on: boolean; feeCents: number; onChange: (on: boolean) => void; name: string }) {
+/** Pre-slice a cart line, with what it costs a loaf. */
+export default function SliceSwitch({ item }: { item: EnrichedItem }) {
+  const { shop, setSliced } = useCart();
   return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={on}
-      aria-label={`Pre-slice ${name}`}
-      onClick={() => onChange(!on)}
-      className="switch flex items-center gap-2.5 text-sm"
-      style={{ color: "var(--charcoal)" }}
-    >
-      <span className="switch-track" aria-hidden />
-      <span>
-        Pre-slice{" "}
-        <span style={{ color: "var(--text-muted)" }}>
-          (+{formatCents(feeCents)} a loaf)
-        </span>
-      </span>
-    </button>
+    <Switch on={item.sliced} onChange={(on) => setSliced(item, on)} label={`Pre-slice ${packName(item.product, item.pack)}`}>
+      Pre-slice <span className="text-muted">(+{formatCents(shop.config.slicingFeeCents)} a loaf)</span>
+    </Switch>
   );
 }
