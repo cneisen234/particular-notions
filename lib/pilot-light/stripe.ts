@@ -1,21 +1,17 @@
-// A SaaS site's members getting paid by their own customers (lawn-care-app/plan.md Step 13;
-// docs/site-conventions.md, "Members' payments"). Stripe Connect, Stripe's standard SaaS setup:
-// each member has their own Stripe account (the full Stripe Dashboard; they pay Stripe's fees;
-// Stripe handles identity checks and losses), made through Stripe's hosted onboarding, and a
-// customer's payment is a DIRECT CHARGE on it: it lands in the member's balance, under their
-// name, and its refunds and disputes are theirs. The site makes every call with its own Stripe
-// key; there is no platform fee on any charge. Pilot Light refunds (its Stripe connector, as
-// the member's account).
-//
-// Also a SaaS product's own subscriptions (lawn-care-app/plan.md Step 21): Stripe's own payment page (Checkout)
-// for a new member's plan, on the product's own Stripe account.
-//
-// Also the ONE copy of Stripe's webhook signature check: Pilot Light's own Stripe webhooks use
-// it too (lib/payments/stripe/webhook.ts). Standalone: only Node's crypto and fetch.
+// Every call a site makes to Stripe: its members' payments, its own subscriptions, and the check that a message really
+// came from Stripe. Pilot Light uses it too. Needs only Node.
 
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 const BASE = "https://api.stripe.com/v1";
+/**
+ * The version of Stripe this file is written for: without it, each account answers in the version of the day it was made.
+ * The card boxes on a page (@stripe/stripe-js) are kept on the same release.
+ */
+const STRIPE_VERSION = "2026-12-16.endive";
+
+/** Whose Stripe account a call is about: a member's, or null for the key's own. Always said, so money never lands in the wrong one. */
+type Account = string | null;
 
 /** Stripe said no, or couldn't be reached. `message` is Stripe's own words (a card decline's reason included). */
 export class StripeCallError extends Error {
@@ -57,7 +53,7 @@ function form(params: Params, prefix = "", out = new URLSearchParams()): URLSear
 
 const BUSY_WAITS_MS = [300, 900, 1800];
 
-async function stripe<T>(secretKey: string, path: string, params: Params, opts: { account?: string; idempotencyKey?: string; method?: "GET" | "POST" } = {}, tries = 0): Promise<T> {
+async function stripe<T>(secretKey: string, path: string, params: Params, opts: { account?: Account; idempotencyKey?: string; method?: "GET" | "POST" } = {}, tries = 0): Promise<T> {
   const method = opts.method ?? "POST";
   const body = form(params).toString();
   let res: Response;
@@ -66,8 +62,9 @@ async function stripe<T>(secretKey: string, path: string, params: Params, opts: 
       method,
       headers: {
         authorization: `Bearer ${secretKey}`,
+        "stripe-version": STRIPE_VERSION,
         "content-type": "application/x-www-form-urlencoded",
-        ...(opts.account ? { "stripe-account": opts.account } : {}),
+        ...(typeof opts.account === "string" ? { "stripe-account": opts.account } : {}),
         ...(opts.idempotencyKey ? { "idempotency-key": opts.idempotencyKey } : {}),
       },
       ...(method === "POST" ? { body } : {}),
@@ -136,12 +133,27 @@ export type MemberPayment = {
   metadata?: Record<string, string>;
 };
 
+/** In cents: Stripe takes nothing under it by card. */
+export const SMALLEST_CARD_PAYMENT = 50;
+
 /** Stripe's word for a payment that can't be changed or tried anymore: it's paid, or cancelled. */
 const SETTLED = "payment_intent_unexpected_state";
 
+const onAnother = (payment: MemberPayment, customer: string | undefined): boolean => Boolean(payment.customer) && payment.customer !== customer;
+
+/** Closed, or as it stands when another try settled it first. */
+async function cancelPayment(secretKey: string, account: Account, at: string): Promise<MemberPayment> {
+  try {
+    return await stripe<MemberPayment>(secretKey, `${at}/cancel`, {}, { account });
+  } catch (err) {
+    if (err instanceof StripeCallError && err.code === SETTLED && err.payment) return err.payment;
+    throw err;
+  }
+}
+
 /**
- * A customer's payment to a member: a direct charge on the member's own account, no platform fee. The amount is the
- * caller's, read from its own records (never from the browser).
+ * A card payment to a member (a direct charge on their own account, no platform fee) or to the key's own account. The
+ * amount is the caller's, read from its own records (never from the browser).
  *
  * `key` says what's being paid (an invoice, what's owed on it, which payment on it this is). The same key is the same
  * payment at Stripe, however often and whichever way it's tried (the card form, a saved card, autopay), and a payment
@@ -156,48 +168,45 @@ const SETTLED = "payment_intent_unexpected_state";
 export async function memberPayment(
   secretKey: string,
   input: {
-    account: string;
+    account: Account;
     amountCents: number;
     key: string;
     about: Record<string, string>;
     description: string;
     receiptEmail: string | null;
-    /** The customer on the member's account (saveCustomer) it's for: needed to save the card, or to use a saved one. */
+    /** The customer on that account (saveCustomer) it's for: needed to save the card, or to use a saved one. */
     customer?: string;
     /** They chose to save the card they pay with, for later payments made without them there (autopay). */
     saveCard?: boolean;
     metadata?: Record<string, string>;
   },
 ): Promise<MemberPayment> {
-  if (!Number.isInteger(input.amountCents) || input.amountCents < 50) throw new StripeCallError("The amount is too small to pay by card.", 402, "amount_too_small");
+  if (!Number.isInteger(input.amountCents) || input.amountCents < SMALLEST_CARD_PAYMENT) throw new StripeCallError("The amount is too small to pay by card.", 402, "amount_too_small");
   const { account, customer } = input;
   for (let key = input.key; ; ) {
     // Only what follows from the key: Stripe refuses one used again with anything else.
-    const { id } = await stripe<MemberPayment>(secretKey, "/payment_intents", { amount: input.amountCents, currency: "usd", payment_method_types: { 0: "card" }, metadata: input.about }, { account, idempotencyKey: key });
+    const { id } = await stripe<MemberPayment>(secretKey, "/payment_intents", { amount: input.amountCents, currency: "usd", allowed_payment_method_types: { 0: "card" }, metadata: input.about }, { account, idempotencyKey: key });
     const at = `/payment_intents/${id}`;
     let now: MemberPayment;
     try {
       const thisTry = { description: input.description.slice(0, 1000), receipt_email: input.receiptEmail ?? "", customer, setup_future_usage: input.saveCard ? "off_session" : "", metadata: input.metadata };
       now = await stripe<MemberPayment>(secretKey, at, thisTry, { account });
     } catch (err) {
-      if (!(err instanceof StripeCallError) || !err.payment) throw err;
+      if (!(err instanceof StripeCallError) || !err.payment || (err.code !== SETTLED && !onAnother(err.payment, customer))) throw err;
       now = err.payment;
-      if (err.code !== SETTLED) {
-        // Stripe never moves a payment to another customer (the card it was tried with was removed since): closed for good.
-        if (!customer || !now.customer || now.customer === customer) throw err;
-        now = await stripe<MemberPayment>(secretKey, `${at}/cancel`, {}, { account });
-      }
     }
+    // Stripe never moves a payment to another customer, and one whose customer was deleted can't be paid: closed for good.
+    if (now.status.startsWith("requires_") && onAnother(now, customer)) now = await cancelPayment(secretKey, account, at);
     if (now.status !== "canceled") return now;
     key = `${input.key}-after-${id}`;
   }
 }
 
-export const getMemberPayment = (secretKey: string, input: { account: string; id: string }) =>
+export const getMemberPayment = (secretKey: string, input: { account: Account; id: string }) =>
   stripe<MemberPayment>(secretKey, `/payment_intents/${encodeURIComponent(input.id)}`, {}, { account: input.account, method: "GET" });
 
 /** How much of a payment has gone back, as Stripe has it now: a refund can still fail later, and its messages come in any order. */
-export async function memberRefunded(secretKey: string, input: { account: string; id: string }): Promise<number> {
+export async function memberRefunded(secretKey: string, input: { account: Account; id: string }): Promise<number> {
   const pi = await stripe<{ latest_charge?: { amount_refunded?: number } | null }>(secretKey, `/payment_intents/${encodeURIComponent(input.id)}`, { expand: { "0": "latest_charge" } }, { account: input.account, method: "GET" });
   return pi.latest_charge?.amount_refunded ?? 0;
 }
@@ -208,7 +217,7 @@ export async function memberRefunded(secretKey: string, input: { account: string
  * member's "Charge card on file"). A decline comes back as an error. `before`: another try had already taken it, so
  * this one took nothing.
  */
-export async function confirmWithSavedCard(secretKey: string, input: { account: string; id: string; paymentMethod: string; there: boolean }): Promise<MemberPayment & { before: boolean }> {
+export async function confirmWithSavedCard(secretKey: string, input: { account: Account; id: string; paymentMethod: string; there: boolean }): Promise<MemberPayment & { before: boolean }> {
   try {
     const paid = await stripe<MemberPayment>(
       secretKey,
@@ -227,10 +236,10 @@ export async function confirmWithSavedCard(secretKey: string, input: { account: 
 }
 
 /**
- * A member's customer as a Stripe customer on the member's own account (lawn-care-app/plan.md Step 13b), so a card
- * they choose to save is kept there. `key`: the site's own id for them, so a double press makes ONE customer.
+ * Someone who pays, as a Stripe customer on the account they pay, so a card they choose to save is kept there. `key`:
+ * our own id for them, so a double press makes ONE customer.
  */
-export async function saveCustomer(secretKey: string, input: { account: string; name: string | null; email: string | null; metadata: Record<string, string>; key: string }): Promise<string> {
+export async function saveCustomer(secretKey: string, input: { account: Account; name: string | null; email: string | null; metadata: Record<string, string>; key: string }): Promise<string> {
   const c = await stripe<{ id: string }>(
     secretKey,
     "/customers",
@@ -243,15 +252,13 @@ export async function saveCustomer(secretKey: string, input: { account: string; 
 /** A saved card, as Stripe has it: what to show ("Visa ending 4242", its expiry). Never the card number. */
 export type SavedCard = { id: string; customer?: string | null; card?: { brand?: string; last4?: string; exp_month?: number; exp_year?: number } };
 
-export const getSavedCard = (secretKey: string, account: string, paymentMethod: string) =>
+export const getSavedCard = (secretKey: string, account: Account, paymentMethod: string) =>
   stripe<SavedCard>(secretKey, `/payment_methods/${encodeURIComponent(paymentMethod)}`, {}, { account, method: "GET" });
 
-/** Removes a saved card from its customer on the member's account: it can't be charged again. */
-export async function removeSavedCard(secretKey: string, account: string, paymentMethod: string): Promise<void> {
+/** Removes a saved card from its customer: it can't be charged again. */
+export async function removeSavedCard(secretKey: string, account: Account, paymentMethod: string): Promise<void> {
   await stripe(secretKey, `/payment_methods/${encodeURIComponent(paymentMethod)}/detach`, {}, { account });
 }
-
-// ---- A SaaS product's subscriptions (Step 21) ----
 
 /**
  * A new member's subscription: Stripe's own payment page (Checkout) for one plan (a price id from the site's own
@@ -349,8 +356,6 @@ export async function subscriptionPlans(secretKey: string, priceIds: string[]): 
       : [],
   );
 }
-
-// ---- Stripe's webhook signature ----
 
 const TOLERANCE_S = 300;
 
