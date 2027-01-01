@@ -52,7 +52,7 @@ export default function About() {
         </div>
       </Section>
 
-      <Section ground="pattern" width="2xl">
+      <Section width="2xl">
         <div className="flex flex-col justify-center gap-4 sm:flex-row">
           <Button href="/order">Order Online</Button>
           <Button look="gold" href="/contact">Contact Megan</Button>

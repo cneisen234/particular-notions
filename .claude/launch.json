@@ -6,6 +6,12 @@
       "runtimeExecutable": "npm",
       "runtimeArgs": ["run", "dev"],
       "port": 3000
+    },
+    {
+      "name": "ideas",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["/Users/christopherneisen/.claude/projects/-Users-christopherneisen-Desktop-client-websites-particular-notions/design-ideas/work/server.cjs"],
+      "port": 3097
     }
   ]
 }

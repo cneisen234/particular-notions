@@ -1,6 +1,6 @@
 import type { ComponentProps } from "react";
 
-const LOOKS = { white: "card", cream: "card-cream", bakery: "card-bakery" };
+const LOOKS = { white: "card", cream: "card-cream" };
 const KINDS = { normal: "", big: " card-big", raised: " card-big card-raised", flat: " card-flat" };
 
 /** Something in its own frame. `className`: only how what's in it is arranged, and its room. */

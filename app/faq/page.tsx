@@ -63,7 +63,7 @@ export default async function FAQ() {
       </Section>
 
       <Section width="2xl">
-        <div className="flex flex-col items-center text-center">
+        <div className="middle">
           <Title as="h2" look="band">Still curious?</Title>
           <p className="text-lg mb-8 text-muted">
             If your question isn&apos;t here, just ask — I am always happy to help.

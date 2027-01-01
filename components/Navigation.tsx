@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { useState, useEffect, useRef } from "react";
 import { Button, RoundButton } from "./Button";
+import Fox from "./Fox";
 import { useDialog } from "./use-dialog";
 import Wordmark from "./Wordmark";
 
@@ -38,7 +38,7 @@ export default function Navigation({ links }: { links: NavLink[] }) {
       <nav aria-label="Main" className={`sticky top-0 z-50 border-b transition-all ${scrolled ? "border-border bg-cream/85 backdrop-blur-md" : "border-transparent bg-surface"}`}>
         <div className="container mx-auto flex items-center justify-between px-4 py-3">
           <Link href="/" className="flex items-center gap-3" onClick={close}>
-            <Image src="/logo-megans-sourdough.jpg" alt="" width={52} height={52} className="size-13 rounded-full object-cover shadow-(--shadow-logo)" loading="eager" />
+            <Fox />
             <Wordmark />
           </Link>
 

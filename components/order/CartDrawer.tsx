@@ -9,6 +9,7 @@ import Title from "../Title";
 import { useDialog } from "../use-dialog";
 import { lineKey, useCart } from "./CartProvider";
 import FreeDelivery from "./FreeDelivery";
+import OrderTable from "./OrderTable";
 import SliceSwitch from "./SliceSwitch";
 import WhyFull from "./WhyFull";
 
@@ -27,7 +28,7 @@ export default function CartDrawer() {
       <div
         ref={panelRef}
         inert={!isOpen}
-        className={`fixed top-0 right-0 z-70 flex h-full w-full max-w-md flex-col bg-cream shadow-(--shadow-drawer) transition-transform duration-300 ${isOpen ? "" : "translate-x-full"}`}
+        className={`fixed top-0 right-0 z-70 flex h-full w-full max-w-md flex-col bg-cream transition-transform duration-300 lg:max-w-6xl ${isOpen ? "shadow-(--shadow-drawer)" : "translate-x-full"}`}
         role="dialog"
         aria-modal={isOpen || undefined}
         aria-label="Your cart"
@@ -44,56 +45,59 @@ export default function CartDrawer() {
           </RoundButton>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-6 py-4">
-          {enriched.length === 0 ? (
-            <div className="flex h-full flex-col items-center justify-center py-16 text-center">
-              <p className="mb-2 text-lg">Your cart is empty</p>
-              <p className="text-sm text-muted">Add something from the menu to get started.</p>
-            </div>
-          ) : (
-            <ul className="space-y-4">
-              {enriched.map((item) => (
-                <li key={lineKey(item)} className="flex gap-3 border-b border-border pb-4">
-                  <div className="flex-1">
-                    <p className="font-semibold">{packName(item.product, item.pack)}</p>
-                    <p className="mb-2 text-sm text-muted">
-                      {formatCents(item.option.priceCents)} each
-                      {item.slicingCents > 0 ? ` · slicing ${formatCents(item.slicingCents)}` : ""}
-                    </p>
-                    {item.product.canSlice && (
-                      <div className="mb-3">
-                        <SliceSwitch item={item} />
+        <div className="cart-body">
+          <OrderTable />
+          <div className="min-w-0">
+            {enriched.length === 0 ? (
+              <div className="flex flex-col items-center py-10 text-center lg:py-24">
+                <p className="mb-2 text-lg">Your cart is empty</p>
+                <p className="text-sm text-muted">Add something from the menu to get started.</p>
+              </div>
+            ) : (
+              <ul className="space-y-4">
+                {enriched.map((item) => (
+                  <li key={lineKey(item)} className="flex gap-3 border-b border-border pb-4">
+                    <div className="flex-1">
+                      <p className="font-semibold">{packName(item.product, item.pack)}</p>
+                      <p className="mb-2 text-sm text-muted">
+                        {formatCents(item.option.priceCents)} each
+                        {item.slicingCents > 0 ? ` · slicing ${formatCents(item.slicingCents)}` : ""}
+                      </p>
+                      {item.product.canSlice && (
+                        <div className="mb-3">
+                          <SliceSwitch item={item} />
+                        </div>
+                      )}
+                      <div className="flex items-center gap-3">
+                        <Stepper
+                          small
+                          count={item.qty}
+                          name={item.name}
+                          full={isFull(item.productId, item.option)}
+                          onChange={(qty) => {
+                            if (qty === 0) focusHeading();
+                            setQty(item, qty);
+                          }}
+                        />
+                        <TextButton
+                          look="quiet"
+                          onClick={() => {
+                            focusHeading();
+                            setQty(item, 0);
+                          }}
+                          aria-label={`Remove ${item.name}`}
+                        >
+                          Remove
+                        </TextButton>
                       </div>
-                    )}
-                    <div className="flex items-center gap-3">
-                      <Stepper
-                        small
-                        count={item.qty}
-                        name={item.name}
-                        full={isFull(item.productId, item.option)}
-                        onChange={(qty) => {
-                          if (qty === 0) focusHeading();
-                          setQty(item, qty);
-                        }}
-                      />
-                      <TextButton
-                        look="quiet"
-                        onClick={() => {
-                          focusHeading();
-                          setQty(item, 0);
-                        }}
-                        aria-label={`Remove ${item.name}`}
-                      >
-                        Remove
-                      </TextButton>
+                      <WhyFull product={item.product} option={item.option} />
                     </div>
-                    <WhyFull product={item.product} option={item.option} />
-                  </div>
-                  <p className="font-semibold text-sage-text">{formatCents(item.lineTotalCents)}</p>
-                </li>
-              ))}
-            </ul>
-          )}
+                    <p className="font-semibold text-sage-text">{formatCents(item.lineTotalCents)}</p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         </div>
 
         {enriched.length > 0 && (

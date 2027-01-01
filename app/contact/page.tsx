@@ -51,7 +51,7 @@ export default async function Contact() {
         </div>
       </Section>
 
-      <Section ground="pattern" width="4xl">
+      <Section width="4xl">
         <div className="mx-auto flex w-fit flex-col gap-4 sm:flex-row">
           <Button href="/faq">Read the FAQ</Button>
           <Button look="gold" href="/about">Meet Megan</Button>

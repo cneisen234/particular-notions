@@ -1,10 +1,11 @@
 import type { ComponentProps } from "react";
 
 const LOOKS = {
-  page: "text-5xl text-sage-ink",
+  page: "text-5xl text-cream",
   message: "text-4xl text-sage-ink",
   band: "mb-5 text-4xl text-sage-ink",
-  tagline: "mb-3 font-brand text-xl font-medium tracking-normal text-sage-text md:text-2xl",
+  hero: "text-balance text-5xl leading-[1.05] font-medium text-sage-text sm:text-6xl xl:text-7xl",
+  rack: "text-4xl text-sage-ink md:text-5xl",
   lost: "text-3xl md:text-4xl",
   group: "mb-1 text-3xl",
   card: "mb-2 text-3xl",
