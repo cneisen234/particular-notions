@@ -31,7 +31,7 @@ function Question({ id, question, answer }: Faq & { id: string }) {
       </Title>
       <div id={id} inert={!open} className={`grid transition-[grid-template-rows] duration-300 ${open ? "grid-rows-[1fr]" : "grid-rows-[0fr]"}`}>
         <div className="overflow-hidden">
-          <p className="px-6 pb-5 leading-relaxed text-muted">{answer}</p>
+          <p className="px-6 pb-5 leading-relaxed whitespace-pre-line text-muted">{answer}</p>
         </div>
       </div>
     </Card>

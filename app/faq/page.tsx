@@ -25,6 +25,12 @@ function faqs(config: ShopConfig): Faq[] {
         'Yes — every single bake. I mix, fold, shape and bake each order by hand in small batches. Nothing is mass-produced.',
     },
     {
+      // Megan's own words, from her email of January 1, 2027.
+      question: 'What ingredients do you use in your products?',
+      answer:
+        'All-purpose wheat flour, locally made natural honey, and salt for the bread, plus whatever added ingredients are in the specialty loaves.\n\nAllergen disclaimer: May contain wheat, milk, egg products.',
+    },
+    {
       question: 'How do I order?',
       answer:
         `Head to the Order page, add what you’d like, and check out. You pick your day at checkout — order before the daily cutoff and it can be ready as soon as the next day, or book up to three months ahead. Pickup is in ${config.pickup.city}, or local delivery to ${joinList(config.delivery.cities)}${config.freeDeliveryThresholdCents > 0 ? ` (free on orders ${formatShort(config.freeDeliveryThresholdCents)} and up)` : ''}. ${payWords(config)}`,
